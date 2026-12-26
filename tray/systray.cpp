@@ -112,9 +112,10 @@ void SysTray::loadSettings()
 
 void SysTray::generateContextMenu()
 {
-    for(int i=0;i<menu->actions().size();i++) {
-        menu->actions().at(i)->disconnect();
-        delete menu->actions().at(i);
+    // later: this can be running in the slot of one of them
+    foreach (QAction *action, menu->actions()) {
+        action->disconnect();
+        action->deleteLater();
     }
     menu->clear();
 

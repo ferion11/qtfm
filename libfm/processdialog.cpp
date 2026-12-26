@@ -64,6 +64,8 @@ ProcessDialog::ProcessDialog(QProcess* proc, const QString &procName,
   connect(procPtr, SIGNAL(started()), SLOT(onProcStarted()));
   connect(procPtr, SIGNAL(finished(int)), SLOT(onProcFinished()));
   connect(procPtr, SIGNAL(readyReadStandardOutput()), SLOT(onProcStdOut()));
+  // a program that cannot be started never emits finished()
+  connect(procPtr, &QObject::destroyed, this, &QObject::deleteLater);
   //connect(procPtr, SIGNAL(readyRead()), SLOT(onProcStdOut()));
   connect(btnTerminate, SIGNAL(clicked()), procPtr, SLOT(terminate()));
   connect(btnClear, SIGNAL(clicked()), output, SLOT(clear()));

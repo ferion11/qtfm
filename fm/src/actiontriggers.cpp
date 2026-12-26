@@ -40,19 +40,16 @@ void MainWindow::executeFile(QModelIndex index, bool run) {
 #ifdef Q_OS_MAC
     QProcess::startDetached(QString("open \"%1\"").arg(filePath));
 #else
-    QStringList args;
     if (filePath.endsWith(".desktop")) {
+        // without files: the field codes for them are dropped
         DesktopFile df(filePath);
-        args = QProcess::splitCommand(df.getExec());
-        // drop field codes, there are no files to pass
-        static const QStringList codes = {"%f", "%F", "%u", "%U",
-                                          "%i", "%c", "%k"};
-        for (const QString &code : codes) { args.removeAll(code); }
-        if (args.isEmpty()) { return; }
-        filePath = args.takeFirst();
+        QString terminal;
+        if (df.isTerminal()) { terminal = term.isEmpty() ? QString("xterm") : term; }
+        mimeUtils->openFilesInApp(df.getExec(), QStringList(), terminal);
+        return;
     }
-    qDebug() << "RUN" << filePath << args;
-    QProcess::startDetached(filePath, args);
+    qDebug() << "RUN" << filePath;
+    QProcess::startDetached(filePath, QStringList());
 #endif
   } else {
     mimeUtils->openInApp(QFileInfo(filePath), term);
@@ -73,8 +70,9 @@ void MainWindow::runFile() {
  * @brief Opens folder
  */
 void MainWindow::openFolderAction() {
-  QModelIndex i = listSelectionModel->currentIndex();
-  tree->setCurrentIndex(modelTree->mapFromSource(i));
+  const QModelIndex i = modelView->mapToSource(listSelectionModel->currentIndex());
+  if (modelList->isDotDot(i)) { goUpDir(); }
+  else if (modelList->isDir(i)) { goToFolder(modelList->filePath(i)); }
 }
 //---------------------------------------------------------------------------
 

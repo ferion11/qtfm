@@ -235,6 +235,9 @@ private slots:
 private:
     void createActions();
     void goToFolder(const QString &path);
+    void showFolder(const QString &path);
+    void leaveFolder(const QString &removed);
+    static QString existingFolder(const QString &path);
     void createActionIcons();
     void createMenus();
     void createToolBars();
@@ -332,6 +335,7 @@ private:
     QLineEdit *filterEdit;
     QCheckBox *filterDirsCheck;
     QString startPath;
+    QString startFile; // file given at start, to be selected
 
     QAction *closeAct;
     QAction *exitAct;

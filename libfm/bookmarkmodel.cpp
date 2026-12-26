@@ -190,13 +190,14 @@ bool bookmarkmodel::dropMimeData(const QMimeData * data,
                                                 file.filePath(),
                                                 nullptr,
                                                 "");
-            return false;
+            continue;
         } else {
             if (mode == Common::DM_MOVE) {
                 if (file.absoluteDir() != parentPath) { cutList.append(file.filePath()); }
             }
         }
     }
+    if (parent.column() == -1) { return false; } // nothing to paste
     emit bookmarkPaste(data,
                        parentPath,
                        cutList,

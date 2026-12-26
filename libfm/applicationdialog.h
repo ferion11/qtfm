@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QIcon>
+#include <QStringListModel>
 
 class ApplicationDialog : public QDialog
 {
@@ -39,6 +40,7 @@ protected slots:
 protected:
   QTreeWidget *appList;
   QLineEdit *edtCommand;
+  QStringListModel *commandModel;
   QLineEdit *edtCustom;      // command of an application that is not listed
   QCheckBox *chkTerminal;    // run that command in a terminal
   QCheckBox *chkDefault;     // use the chosen application as default

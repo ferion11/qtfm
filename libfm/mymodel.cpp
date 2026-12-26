@@ -379,6 +379,7 @@ void myModel::notifyProcess(int eventID)
                     if (changed.contains(name)) { refreshItem(child->absoluteFilePath()); }
                 } else {
                     //must have been deleted, remove from model
+                    emit aboutToRemoveItem(child->absoluteFilePath());
                     removeWatchers(child->absoluteFilePath());
                     beginRemoveRows(index(parent->absoluteFilePath()),child->childNumber(),child->childNumber());
                     parent->removeChild(child);
@@ -1647,6 +1648,7 @@ bool myModel::remove(const QModelIndex & theIndex)
     if (QFileInfo(path).isSymLink()) {
         const bool removed = QFile::remove(path);
         if (removed) {
+            emit aboutToRemoveItem(path);
             beginRemoveRows(index(item->parent()->absoluteFilePath()),item->childNumber(),item->childNumber());
             item->parent()->removeChild(item);
             endRemoveRows();
@@ -1682,6 +1684,7 @@ bool myModel::remove(const QModelIndex & theIndex)
     //remove from model only if it is really gone from disk
     QFileInfo top(path);
     if (!top.exists() && !top.isSymLink()) {
+        emit aboutToRemoveItem(path);
         beginRemoveRows(index(item->parent()->absoluteFilePath()),item->childNumber(),item->childNumber());
         item->parent()->removeChild(item);
         endRemoveRows();

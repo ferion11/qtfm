@@ -301,10 +301,7 @@ void MainWindow::setActivePane(FilePane *pane)
         type = tabs->getType(index);
     }
     // the folder can have been removed meanwhile
-    while (!QFileInfo(path).isDir() && path != "/" && !path.isEmpty()) {
-        path = QFileInfo(path).absolutePath();
-    }
-    if (path.isEmpty()) { path = "/"; }
+    path = existingFolder(path);
     if (history.isEmpty() || history.first() != path) { history.prepend(path); }
 
     pathEdit->clear();

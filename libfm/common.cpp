@@ -217,6 +217,7 @@ QString Common::findIcon(QString appPath,
 {
     QString result;
     if (fileIcon.isEmpty()) { return result; }
+    if (QDir::isAbsolutePath(fileIcon)) { return QFile::exists(fileIcon) ? fileIcon : result; }
     QStringList icons = iconLocations(appPath);
     for (int i=0;i<icons.size();++i) {
         QString icon = findIconInDir(appPath,
@@ -235,7 +236,11 @@ QString Common::findApplication(QString appPath,
     if (desktopFile.isEmpty()) { return result; }
     QStringList apps = applicationLocations(appPath);
     for (int i=0;i<apps.size();++i) {
-        QDirIterator it(apps.at(i), QStringList("*.desktop"), QDir::Files|QDir::NoDotAndDotDot);
+        const QString direct = QString("%1/%2").arg(apps.at(i), desktopFile);
+        if (QFileInfo(direct).isFile()) { return direct; }
+        // applications can be in subfolders (e.g. those of Wine)
+        QDirIterator it(apps.at(i), QStringList("*.desktop"), QDir::Files|QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
         while (it.hasNext()) {
             QString found = it.next();
             if (found.split("/").takeLast()==desktopFile) {

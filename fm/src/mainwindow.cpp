@@ -97,12 +97,19 @@ MainWindow::MainWindow()
 
     if(args.count() > 1) {
         startPath = args.at(1);
-        if (startPath == ".") {
-            startPath = getenv("PWD");
-        } else if (QUrl(startPath).isLocalFile()) {
-            startPath = QUrl(args.at(1)).toLocalFile();
+        if (QUrl(startPath).isLocalFile()) { startPath = QUrl(startPath).toLocalFile(); }
+        if (QDir::isRelativePath(startPath)) {
+            // PWD keeps the symbolic links the current folder was reached by
+            const QString pwd = qEnvironmentVariable("PWD");
+            const bool usePwd = !pwd.isEmpty() && QFileInfo(pwd).canonicalFilePath()
+                    == QFileInfo(QDir::currentPath()).canonicalFilePath();
+            startPath = QDir(usePwd ? pwd : QDir::currentPath()).absoluteFilePath(startPath);
         }
+        startPath = QDir::cleanPath(startPath);
     }
+    // a file: show its folder and select it when the window is ready
+    if (QFileInfo(startPath).isFile()) { startFile = startPath; }
+    startPath = existingFolder(startPath);
 
     settings = new QSettings(Common::configFile(), QSettings::IniFormat);
     if (settings->value("clearCache").toBool()) {
@@ -130,6 +137,7 @@ MainWindow::MainWindow()
     bool realMime = settings->value("realMimeTypes", true).toBool();
     modelList = new myModel(realMime, mimeUtils, this);
     connect(modelList, SIGNAL(reloadDir(QString)), this, SLOT(handleReloadDir(QString)));
+    connect(modelList, &myModel::aboutToRemoveItem, this, &MainWindow::leaveFolder);
 
     dockTree = new QDockWidget(tr("Tree"),this,Qt::SubWindow);
     dockTree->setObjectName("treeDock");
@@ -328,6 +336,8 @@ void MainWindow::lateStart() {
   // Split view: same number of panes as the last time
   activePane->configured = true;
   setSplitCount(settings->value("splitViews", 1).toInt());
+
+  if (!startFile.isEmpty()) { pathEditChanged(startFile); }
 
   // Read custom actions
   QTimer::singleShot(100, customActManager, SLOT(readActions()));
@@ -603,11 +613,15 @@ void MainWindow::treeSelectionChanged(QModelIndex current, QModelIndex previous)
         else { list->setFocus(Qt::TabFocusReason); }
     }
 
+    // a filter belongs to the folder it was typed in (the address does not
+    // tell: "Back" and changing tabs have already set it to the new folder)
+    if (curIndex.filePath() != activePane->path && !filterEdit->text().isEmpty()) {
+        filterEdit->clear();
+    }
+
     if (curIndex.filePath() != pathEdit->itemText(0)) {
         // going somewhere else (not Back/Forward) ends the "Forward" path
         if (!navigatingHistory) { forwardHistory.clear(); }
-        // a filter belongs to the folder it was typed in
-        if (!filterEdit->text().isEmpty()) { filterEdit->clear(); }
         if (tabs->count() && pathHistory) { tabs->addHistory(curIndex.filePath()); }
         if (!pathHistory && pathEdit->count()>0) { pathEdit->clear(); }
         pathEdit->insertItem(0,curIndex.filePath());
@@ -681,7 +695,70 @@ void MainWindow::treeSelectionChanged(QModelIndex current, QModelIndex previous)
 void MainWindow::goToFolder(const QString &path)
 {
     modelTree->addRevealedPath(path);
-    tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(path)));
+    const QModelIndex index = modelTree->mapFromSource(modelList->index(path));
+    // a folder the model does not know (yet): stay in the current one
+    if (index.isValid()) { tree->setCurrentIndex(index); }
+}
+
+//---------------------------------------------------------------------------
+/**
+ * @brief Returns the given folder or, if it does not exist (any more), the
+ * nearest folder above it that does
+ */
+QString MainWindow::existingFolder(const QString &path)
+{
+    QString folder = path;
+    while (!folder.isEmpty() && folder != "/" && !QFileInfo(folder).isDir()) {
+        folder = QFileInfo(folder).absolutePath();
+    }
+    return folder.isEmpty() ? QString("/") : folder;
+}
+
+//---------------------------------------------------------------------------
+/**
+ * @brief Makes the panes that show a folder which is being removed (or a
+ * folder inside it) show the nearest folder that still exists
+ *
+ * Called before the model removes the item: afterwards the views would have
+ * lost their root and show "/", and the tree would move on by itself to
+ * another folder.
+ */
+void MainWindow::leaveFolder(const QString &removed)
+{
+    foreach (FilePane *pane, panes) {
+        if (pane->path != removed && !pane->path.startsWith(removed + "/")) { continue; }
+        const QString folder = existingFolder(QFileInfo(removed).absolutePath());
+        if (pane == activePane) {
+            showFolder(folder);
+            continue;
+        }
+        pane->path = folder;
+        modelList->loadFolder(folder);
+        pane->model->setDotDotRoot(folder);
+        const QModelIndex root = pane->model->mapFromSource(modelList->index(folder));
+        pane->list->setRootIndex(root);
+        pane->detailTree->setRootIndex(root);
+        if (pane->tabs->count()) {
+            const int tab = pane->tabs->currentIndex();
+            const QString text = QFileInfo(folder).fileName();
+            pane->tabs->setTabText(tab, text.isEmpty() ? QString("/") : text);
+            pane->tabs->setTabData(tab, folder);
+        }
+        updateShownFolders();
+        // its totals, when the item is gone
+        QTimer::singleShot(0, this, [this, folder]() { handleReloadDir(folder); });
+    }
+}
+
+//---------------------------------------------------------------------------
+/**
+ * @brief Shows a folder like goToFolder(), also when it is already the
+ * current one of the tree but not the one of the address bar
+ */
+void MainWindow::showFolder(const QString &path)
+{
+    goToFolder(path);
+    if (pathEdit->itemText(0) != path) { treeSelectionChanged(tree->currentIndex(), QModelIndex()); }
 }
 
 //---------------------------------------------------------------------------
@@ -913,7 +990,8 @@ void MainWindow::tabChanged(int index)
     }
 
     if(!tabs->tabData(index).toString().isEmpty()) {
-        goToFolder(tabs->tabData(index).toString());
+        // the folder can have been removed meanwhile
+        showFolder(existingFolder(tabs->tabData(index).toString()));
     }
 }
 
@@ -1442,7 +1520,9 @@ void MainWindow::contextMenuEvent(QContextMenuEvent * event) {
         // Add open with menu
 #ifndef Q_OS_MAC
         popup->addSeparator();
-        popup->addMenu(createOpenWithMenu());
+        QMenu *openWithMenu = createOpenWithMenu();
+        popup->addMenu(openWithMenu); // does not take ownership
+        connect(popup, &QObject::destroyed, openWithMenu, &QObject::deleteLater);
 #endif
         //if (popup->actions().count() == 0) popup->addAction(openAct);
 
@@ -1789,6 +1869,8 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
 void MainWindow::refresh(bool modelRefresh, bool loadDir)
 {
     qDebug() << "refresh" << modelRefresh << loadDir;
+    // the folder can have been removed without notice (e.g. on a network drive)
+    if (!QFileInfo(pathEdit->itemText(0)).isDir()) { showFolder(existingFolder(pathEdit->itemText(0))); }
     if (modelRefresh) {
         modelList->refreshItems(); // resets the model
     }
@@ -2075,6 +2157,14 @@ void MainWindow::handlePathRequested(QString path)
 }
 //---------------------------------------------------------------------------
 
+// Name of a file for the code %n of the custom actions: without extension,
+// except for hidden files like ".bashrc", which have nothing else
+static QString nameForAction(const QFileInfo &file)
+{
+    if (file.isDir() || file.baseName().isEmpty()) { return file.fileName(); }
+    return file.baseName();
+}
+
 void MainWindow::actionMapper(QString cmd)
 {
     QModelIndexList selList;
@@ -2087,13 +2177,13 @@ void MainWindow::actionMapper(QString cmd)
     if (focusWidget() == list || focusWidget() == detailTree) {
         QFileInfo file = modelList->fileInfo(modelView->mapToSource(listSelectionModel->currentIndex()));
 
-        name = file.isDir() ? file.fileName() : file.baseName();
+        name = nameForAction(file);
 
         if (listSelectionModel->selectedRows(0).count()) { selList = listSelectionModel->selectedRows(0); }
         else { selList = listSelectionModel->selectedIndexes(); }
     }
     else {
-        name = curIndex.isDir() ? curIndex.fileName() : curIndex.baseName();
+        name = nameForAction(curIndex);
         selList << modelView->mapFromSource(modelList->index(curIndex.filePath()));
     }
 

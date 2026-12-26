@@ -99,10 +99,10 @@ ApplicationDialog::ApplicationDialog(bool enable_launcher,
     defaultIcon = QIcon::fromTheme("application-x-executable");
 
     // Create completer and its model for editation of command
-    QStringListModel* model = new QStringListModel(this);
-    model->setStringList(applications.keys());
+    // (filled by populate())
+    commandModel = new QStringListModel(this);
     QCompleter* completer = new QCompleter(this);
-    completer->setModel(model);
+    completer->setModel(commandModel);
     edtCommand->setCompleter(completer);
     if (!enable_launcher) { edtCommand->hide(); }
 
@@ -204,6 +204,7 @@ void ApplicationDialog::populate()
         QApplication::processEvents();
         applications.insert(app.getPureFileName(), item);
     }
+    commandModel->setStringList(applications.keys());
 }
 
 /**

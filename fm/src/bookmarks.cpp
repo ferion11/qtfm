@@ -81,6 +81,10 @@ void MainWindow::toggleWrapBookmarks()
 
 void MainWindow::bookmarkPressed(QModelIndex current)
 {
+    // Only the middle button: the left one is handled by bookmarkClicked(),
+    // and the right one opens the menu (it must not mount the device)
+    if (QApplication::mouseButtons() != Qt::MiddleButton) { return; }
+
 #ifndef NO_UDISKS
     if (current.data(MEDIA_MODEL).toBool() &&
         !current.data(MEDIA_PATH).toString().isEmpty()) {
@@ -90,9 +94,9 @@ void MainWindow::bookmarkPressed(QModelIndex current)
         }
     }
 #endif
-    if (QApplication::mouseButtons() == Qt::MiddleButton) {
-        tabs->setCurrentIndex(addTab(current.data(BOOKMARK_PATH).toString()));
-    }
+    const QString path = current.data(BOOKMARK_PATH).toString();
+    if (path.isEmpty()) { return; } // separator, or a device that is not mounted
+    tabs->setCurrentIndex(addTab(path));
 }
 
 void MainWindow::bookmarkClicked(QModelIndex item)
