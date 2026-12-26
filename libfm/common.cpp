@@ -172,7 +172,7 @@ QString Common::findIconInDir(QString appPath,
         if (iconName == icon) {
             for (int i=0;i<iconSizes.size();++i) {
                 static QRegularExpression re("/\\d+x\\d+/");
-                QString hasFile = found.replace(re, QString("/%1x%1/").arg(iconSizes.at(i)));                
+                QString hasFile = QString(found).replace(re, QString("/%1x%1/").arg(iconSizes.at(i)));
                 if (QFile::exists(hasFile)) { return hasFile; }
             }
             return found;
@@ -189,7 +189,7 @@ QString Common::findIconInDir(QString appPath,
             if (iconName == icon) {
                 for (int i=0;i<iconSizes.size();++i) {
                     static QRegularExpression re("/\\d+x\\d+/");
-                    QString hasFile = found.replace(re, QString("/%1x%1/").arg(iconSizes.at(i)));
+                    QString hasFile = QString(found).replace(re, QString("/%1x%1/").arg(iconSizes.at(i)));
                     if (QFile::exists(hasFile)) { return hasFile; }
                 }
                 return found;
@@ -530,6 +530,28 @@ Common::DragMode Common::getDefaultDragAndDrop()
     return int2dad(settings.value("dad", DM_MOVE).toInt());
 }
 
+/**
+ * @brief Decodes a path of /etc/mtab: spaces, tabs, new lines and backslashes
+ * are written there as octal numbers (\040, \011, \012 and \134)
+ */
+QString Common::decodeMountPath(const QString &path)
+{
+    QString result;
+    for (int i = 0; i < path.size(); ++i) {
+        if (path.at(i) == '\\' && i + 3 < path.size()) {
+            bool ok = false;
+            const int code = path.mid(i + 1, 3).toInt(&ok, 8);
+            if (ok && code > 0 && code < 128) {
+                result.append(QChar(code));
+                i += 3;
+                continue;
+            }
+        }
+        result.append(path.at(i));
+    }
+    return result;
+}
+
 QString Common::getDeviceForDir(QString dir)
 {
     QFile mtab("/etc/mtab");
@@ -543,7 +565,7 @@ QString Common::getDeviceForDir(QString dir)
         QStringList info = line.split(" ", Qt::SkipEmptyParts);
         if (info.size()>=2) {
             QString dev = info.at(0);
-            QString mnt = info.at(1);
+            QString mnt = decodeMountPath(info.at(1));
             if (mnt == "/") {
                 root = dev;
                 continue;
@@ -646,10 +668,10 @@ QString Common::formatSize(qint64 num)
 QString Common::getDriveInfo(QString path)
 {
 #ifdef __NetBSD__
-    struct statvfs info;
+    struct statvfs info = {};
     statvfs(path.toLocal8Bit(), &info);
 #else
-    struct statfs info;
+    struct statfs info = {};
     statfs(path.toLocal8Bit(), &info);
 #endif
     if(info.f_blocks == 0) return "";
@@ -671,8 +693,8 @@ QString Common::getXdgCacheHome()
 QString Common::getThumbnailHash(const QString &filename)
 {
     if (!filename.isEmpty()) {
-        QString filenameString = QUrl::fromUserInput(filename).toString();
-        QString hash = QString(QCryptographicHash::hash(filenameString.toUtf8(),
+        // the URI as other programs write it: encoded (a space is %20)
+        QString hash = QString(QCryptographicHash::hash(QUrl::fromLocalFile(filename).toEncoded(),
                                                         QCryptographicHash::Md5).toHex());
         return hash;
     }

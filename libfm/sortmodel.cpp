@@ -3,6 +3,37 @@
 #include "mymodel.h"
 
 //---------------------------------------------------------------------------------
+// Is folder the given path, or one of the folders that lead to it?
+static bool leadsTo(const QString &folder, const QString &path)
+{
+    return path == folder || path.startsWith(folder + "/");
+}
+
+//---------------------------------------------------------------------------------
+void mainTreeFilterProxyModel::addRevealedPath(const QString &path)
+{
+    const QString clean = QDir::cleanPath(path);
+    if (!clean.contains("/.") || revealedPaths.contains(clean)) { return; }
+    setRevealedPaths(QStringList(revealedPaths) << clean);
+}
+
+//---------------------------------------------------------------------------------
+void mainTreeFilterProxyModel::setRevealedPath(const QString &path)
+{
+    const QString clean = QDir::cleanPath(path);
+    setRevealedPaths(clean.contains("/.") ? QStringList(clean) : QStringList());
+}
+
+//---------------------------------------------------------------------------------
+void mainTreeFilterProxyModel::setRevealedPaths(const QStringList &paths)
+{
+    if (paths == revealedPaths) { return; }
+    revealedPaths = paths;
+    // nothing to do when hidden files are shown
+    if (!filterRegularExpression().pattern().isEmpty()) { invalidateFilter(); }
+}
+
+//---------------------------------------------------------------------------------
 bool mainTreeFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
 {
     if (sourceModel() == nullptr) { return false; }
@@ -12,6 +43,10 @@ bool mainTreeFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex
     if (fileModel->isDotDot(index0)) { return false; } // only for the file views
     if (fileModel->isDir(index0)) {
         if (this->filterRegularExpression().pattern().isEmpty() || !fileModel->fileInfo(index0).isHidden()) { return true; }
+        const QString path = fileModel->filePath(index0);
+        foreach (const QString &revealed, revealedPaths) {
+            if (leadsTo(path, revealed)) { return true; }
+        }
     }
 
     return false;
@@ -87,8 +122,9 @@ bool viewsSortProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sou
 
     if (this->filterRegularExpression().pattern().isEmpty()) { return true; }
 
-    if (fileModel->fileInfo(index0).isHidden()) { return false; }
-    else { return true; }
+    if (!fileModel->fileInfo(index0).isHidden()) { return true; }
+    // the folders that lead to the one shown are needed to show it
+    return !dotDotRoot.isEmpty() && leadsTo(fileModel->filePath(index0), dotDotRoot);
 }
 
 //---------------------------------------------------------------------------------

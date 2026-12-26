@@ -6,6 +6,7 @@
 */
 
 #include "udisks2.h"
+#include "common.h"
 
 #include <QDBusObjectPath>
 #include <QDBusConnection>
@@ -151,7 +152,7 @@ const QString uDisks2::getMountPointOptical(QString path)
         QStringList info = line.split(" ", Qt::SkipEmptyParts);
         if (info.size()>=2) {
             QString dev = info.at(0);
-            QString mnt = info.at(1);
+            QString mnt = Common::decodeMountPath(info.at(1));
             if (dev == QString("/dev/%1").arg(device)) { mountpoint = mnt; }
         }
     }

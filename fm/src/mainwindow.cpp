@@ -209,7 +209,7 @@ MainWindow::MainWindow()
     treeSelectionModel = tree->selectionModel();
     connect(treeSelectionModel, SIGNAL(currentChanged(QModelIndex,QModelIndex)),
             this, SLOT(treeSelectionChanged(QModelIndex,QModelIndex)));
-    tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(startPath)));
+    goToFolder(startPath);
     tree->scrollTo(tree->currentIndex());
 
     createActions();
@@ -233,8 +233,6 @@ MainWindow::MainWindow()
     show();
 
     trashDir = Common::trashDir();
-    ignoreReload = false;
-    navigatingHistory = false;
 
     qApp->installEventFilter(this);
 
@@ -277,6 +275,7 @@ void MainWindow::lateStart() {
   customComplete->setModel(modelTree);
   customComplete->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
   customComplete->setMaxVisibleItems(10);
+  completerPopup = customComplete->popup();
   pathEdit->setCompleter(customComplete);
 
   // Connect custom action manager
@@ -665,6 +664,24 @@ void MainWindow::treeSelectionChanged(QModelIndex current, QModelIndex previous)
     updateGrid();
     qDebug() << "trigger dirloaded on tree selection changed";
     QTimer::singleShot(30,this,SLOT(dirLoaded()));
+
+    // hidden folders of the tree that are not needed any more. Later: the
+    // tree must not lose rows while its current folder is changing.
+    QTimer::singleShot(0, this, [this]() {
+        const QModelIndex now = tree->currentIndex();
+        if (now.isValid()) { modelTree->setRevealedPath(modelList->filePath(modelTree->mapToSource(now))); }
+    });
+}
+
+//---------------------------------------------------------------------------
+/**
+ * @brief Shows a folder, also when it is hidden (or inside a hidden folder)
+ * and hidden files are not shown
+ */
+void MainWindow::goToFolder(const QString &path)
+{
+    modelTree->addRevealedPath(path);
+    tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(path)));
 }
 
 //---------------------------------------------------------------------------
@@ -722,6 +739,7 @@ void MainWindow::handleReloadDir(const QString &path)
     if (path != modelList->getRootPath()) { return; }
     if (ignoreReload) {
         qDebug() << "ignore reload";
+        reloadPending = true; // done by enableReload()
         return;
     }
     ignoreReload = true;
@@ -808,7 +826,7 @@ void MainWindow::listSelectionChanged(const QItemSelection selected, const QItem
 //---------------------------------------------------------------------------
 void MainWindow::listItemClicked(QModelIndex current)
 {
-    if (modelList->filePath(modelView->mapToSource(current)) == pathEdit->currentText()) { return; }
+    if (modelList->filePath(modelView->mapToSource(current)) == pathEdit->itemText(0)) { return; }
 
     Qt::KeyboardModifiers mods = QApplication::keyboardModifiers();
     if (mods == Qt::ControlModifier || mods == Qt::ShiftModifier) { return; }
@@ -857,7 +875,7 @@ void MainWindow::openNewTab()
 //---------------------------------------------------------------------------
 int MainWindow::addTab(QString path)
 {
-    if (tabs->count() == 0) { tabs->addNewTab(pathEdit->currentText(),currentView); }
+    if (tabs->count() == 0) { tabs->addNewTab(pathEdit->itemText(0),currentView); }
     return tabs->addNewTab(path,currentView);
 }
 
@@ -895,7 +913,7 @@ void MainWindow::tabChanged(int index)
     }
 
     if(!tabs->tabData(index).toString().isEmpty()) {
-        tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(tabs->tabData(index).toString())));
+        goToFolder(tabs->tabData(index).toString());
     }
 }
 
@@ -950,11 +968,11 @@ void MainWindow::pathEditChanged(QString path) {
   if (!file.exists()) { return; }
   info = QDir::cleanPath(file.absoluteFilePath());
   if (file.isDir()) {
-    tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(info)));
+    goToFolder(info);
     return;
   }
   // Path of a file: show its folder and select the file
-  tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(file.absolutePath())));
+  goToFolder(file.absolutePath());
   selectListItem(modelList->index(info));
 }
 //---------------------------------------------------------------------------
@@ -1287,7 +1305,7 @@ void MainWindow::folderPropertiesLauncher()
         else { selList = listSelectionModel->selectedIndexes(); }
     }
 
-    if (selList.count() == 0) { selList << modelView->mapFromSource(modelList->index(pathEdit->currentText())); }
+    if (selList.count() == 0) { selList << modelView->mapFromSource(modelList->index(pathEdit->itemText(0))); }
 
     QStringList paths;
 
@@ -1741,14 +1759,14 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
         }
     }
 
-      if (dynamic_cast<QListView*>(o) != nullptr ){
+      // only in the list of the address bar, not in the file views
+      if (completerPopup && o == completerPopup) {
         if (e->type()==QEvent::KeyPress) {
             QKeyEvent* key = static_cast<QKeyEvent*>(e);
             if ( (key->key()==Qt::Key_Tab) ) {
                 qDebug()<< "Tab pressed: path completion "<< o ;
-                QListView *completionList = dynamic_cast<QListView*>(o);
                 // Remove incomplete phrase and replace it with a current index
-                QModelIndex index = completionList->currentIndex();
+                QModelIndex index = completerPopup->currentIndex();
                 QString itemText = index.data(Qt::DisplayRole).toString();
                 QString currentPath = pathEdit->lineEdit()->text();
                 QStringList tempList = currentPath.split("/");
@@ -1775,11 +1793,11 @@ void MainWindow::refresh(bool modelRefresh, bool loadDir)
         modelList->refreshItems(); // resets the model
     }
 
-    QModelIndex baseIndex = modelView->mapFromSource(modelList->index(pathEdit->currentText()));
+    QModelIndex baseIndex = modelView->mapFromSource(modelList->index(pathEdit->itemText(0)));
     if (currentView == 2) { detailTree->setRootIndex(baseIndex); }
     else { list->setRootIndex(baseIndex); }
 
-    pathEditChanged(pathEdit->currentText());
+    pathEditChanged(pathEdit->itemText(0));
 
     if (loadDir) {
         qDebug() << "trigger dirloaded from refresh";
@@ -1791,6 +1809,10 @@ void MainWindow::enableReload()
 {
     qDebug() << "enable reload";
     ignoreReload = false;
+    if (reloadPending) {
+        reloadPending = false;
+        handleReloadDir(modelList->getRootPath());
+    }
 }
 //---------------------------------------------------------------------------
 
@@ -1919,8 +1941,8 @@ void MainWindow::updateGrid()
     grid.setHeight(zoom+textHeight);
 
     QModelIndexList items;
-    for (int x = 0; x < modelList->rowCount(modelList->index(pathEdit->currentText())); ++x) {
-        items.append(modelList->index(x,0,modelList->index(pathEdit->currentText())));
+    for (int x = 0; x < modelList->rowCount(modelList->index(pathEdit->itemText(0))); ++x) {
+        items.append(modelList->index(x,0,modelList->index(pathEdit->itemText(0))));
     }
     foreach (QModelIndex theItem,items) {
         QString filename = modelList->fileName(theItem);
@@ -2045,16 +2067,11 @@ void MainWindow::clearCache()
 void MainWindow::handlePathRequested(QString path)
 {
     qDebug() << "handle service path requested" << path;
-    if (path == pathEdit->currentText() || path.isEmpty()) { return; }
-    if (path.contains("/.")) { modelList->setRootPath(path); }
-    pathEdit->setItemText(0, path);
-    QTimer::singleShot(100, this, SLOT(slowPathEdit()));
-}
-
-void MainWindow::slowPathEdit()
-{
-    pathEditChanged(pathEdit->currentText());
-    status->showMessage(Common::getDriveInfo(curIndex.filePath()));
+    if (path == pathEdit->itemText(0) || path.isEmpty()) { return; }
+    QTimer::singleShot(100, this, [this, path]() {
+        pathEditChanged(path); // ignores a path that does not exist
+        status->showMessage(Common::getDriveInfo(curIndex.filePath()));
+    });
 }
 //---------------------------------------------------------------------------
 
@@ -2122,7 +2139,7 @@ void MainWindow::clearCutItems()
     modelList->clearCutItems();
     modelList->update();
 
-    QModelIndex baseIndex = modelView->mapFromSource(modelList->index(pathEdit->currentText()));
+    QModelIndex baseIndex = modelView->mapFromSource(modelList->index(pathEdit->itemText(0)));
 
     if (currentView == 2) { detailTree->setRootIndex(baseIndex); }
     else { list->setRootIndex(baseIndex); }

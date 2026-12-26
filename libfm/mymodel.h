@@ -120,7 +120,7 @@ protected:
 private:
   bool realMimeTypes;
   bool fileColors; // "Colors on file names" setting, cached (used in data())
-  bool showThumbs;
+  bool showThumbs = false;
   bool thumbsLoaded = false;  // thumbs.cache was read
   bool thumbsChanged = false; // there are thumbnails not in thumbs.cache
   QSet<QString> thumbsStale;   // files changed since their thumbnail was made
@@ -144,7 +144,9 @@ private:
   QSocketNotifier *notifier;
   QHash<int, QString> watchers;
   QTimer eventTimer;
-  int lastEventID;
+  int lastEventID = -1;
+  QHash<int, QSet<QString>> changedNames; // names in the events of each watch
+  void removeWatchers(const QString &path);
 
   // folder that holds the ".." entry (the current folder), and the folders
   // of the other file views, which have one too

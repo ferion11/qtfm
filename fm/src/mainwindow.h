@@ -228,13 +228,13 @@ private slots:
 #endif
     void clearCache();
     void handlePathRequested(QString path);
-    void slowPathEdit();
     void refresh(bool modelRefresh = true, bool loadDir = true);
     void enableReload();
     void splitViewTriggered(QAction *action);
     void restorePaneRoots();
 private:
     void createActions();
+    void goToFolder(const QString &path);
     void createActionIcons();
     void createMenus();
     void createToolBars();
@@ -279,7 +279,10 @@ private:
     int currentSortColumn;  // 0=name, 1=size, 3=date
     Qt::SortOrder currentSortOrder;
 
-    QCompleter *customComplete;
+    QCompleter *customComplete = nullptr;
+    // its list. Kept because QCompleter::popup() creates it on demand, which
+    // cannot be done in eventFilter() (creating it sends events)
+    QAbstractItemView *completerPopup = nullptr;
     tabBar *tabs;
     MimeUtils *mimeUtils;
 
@@ -299,7 +302,7 @@ private:
     QFileInfo curIndex;
     QModelIndex backIndex;
 
-    QSortFilterProxyModel *modelTree;
+    mainTreeFilterProxyModel *modelTree;
     viewsSortProxyModel *modelView;
 
     bookmarkmodel *modelBookmarks;
@@ -405,8 +408,8 @@ private:
     qtfm *service;
 #endif
 
-    bool pathHistory;
-    bool showPathInWindowTitle;
+    bool pathHistory = true;
+    bool showPathInWindowTitle = true;
 
     IconViewDelegate *ivdelegate;
     IconListDelegate *ildelegate;
@@ -416,12 +419,14 @@ private:
     // custom timestamp for copy of
     QString copyXofTS;
 
-    bool ignoreReload;
+    bool ignoreReload = false;
+    // the folder changed while the reloads were ignored
+    bool reloadPending = false;
 
     // folders left with "Back", most recent first, for "Forward"
     QStringList forwardHistory;
     // true while Back/Forward is changing folder
-    bool navigatingHistory;
+    bool navigatingHistory = false;
 
     QVector<QString> progressQueue;
 

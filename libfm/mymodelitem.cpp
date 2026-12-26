@@ -153,6 +153,7 @@ void myModelItem::changeName(QString newName)
 {
     mAbsFilePath = mParent->absoluteFilePath() + SEPARATOR + newName;
     mFileInfo.setFile(mAbsFilePath);
+    watched = false; // the watch is for the old path
     clearAll();
 }
 

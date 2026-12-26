@@ -9,8 +9,18 @@
 //---------------------------------------------------------------------------------
 class mainTreeFilterProxyModel : public QSortFilterProxyModel
 {
+public:
+    // Folders that must be in the tree although they are hidden, or inside a
+    // hidden one, when hidden files are not shown (e.g. the trash folder,
+    // ~/.local/share/Trash, opened from its bookmark).
+    void addRevealedPath(const QString &path);
+    // only this one from now on
+    void setRevealedPath(const QString &path);
 protected:
     virtual bool filterAcceptsRow(int source_row, const QModelIndex& source_parent) const;
+private:
+    void setRevealedPaths(const QStringList &paths);
+    QStringList revealedPaths;
 };
 
 

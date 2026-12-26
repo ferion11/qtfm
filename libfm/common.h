@@ -100,6 +100,7 @@ public:
     static DragMode getDADshiftMod();
     static DragMode getDefaultDragAndDrop();
     static QString getDeviceForDir(QString dir);
+    static QString decodeMountPath(const QString &path);
     static QPalette darkTheme();
     static QStringList iconPaths(QString appPath);
     static QVector<QStringList> getDefaultActions();

@@ -549,7 +549,9 @@ void MainWindow::readShortcuts() {
   // instance are added and holds only one of them
   foreach (QAction* action, *actionList) {
     QString text = shortcuts.value(action->text());
-    if (!text.isEmpty()) {
+    if (text.isEmpty()) {
+      action->setShortcut(QKeySequence()); // the shortcut can have been removed
+    } else {
       action->setShortcut(QKeySequence::fromString(text));
       addAction(action);
     }
@@ -844,7 +846,7 @@ void MainWindow::addressChanged(int old, int now)
 
     if(QApplication::keyboardModifiers() == Qt::ControlModifier)
     {
-        tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(temp.left(pos))));
+        goToFolder(temp.left(pos));
     }
     else
     if(QApplication::mouseButtons() == Qt::MiddleButton)
@@ -853,7 +855,7 @@ void MainWindow::addressChanged(int old, int now)
         QApplication::clipboard()->clear(QClipboard::Selection);        //don't paste stuff
 
         pathEdit->setCompleter(nullptr);
-        tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(temp.left(pos))));
+        goToFolder(temp.left(pos));
 
         QTimer::singleShot(500,this,SLOT(focusAction()));
     }

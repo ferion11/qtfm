@@ -563,15 +563,17 @@ void QtCopyDialogPrivate::setCompleted(qint64 completed, qint64 totalSize, int m
 
     QString transferStr = QtCopyDialog::tr("0 B");
     if (msecs > 0) {
-        int transfer = (int)((double)completed * 1000 / msecs);
+        qint64 transfer = (qint64)((double)completed * 1000 / msecs);
         transferStr = formatSize(transfer);
     }
     QString estStr("00:00:00");
     if (completed > 0) {
-        QTime est;
-        int estMSecs = (int)((double)totalSize * msecs / completed - msecs + 0.5);
-        est = est.addMSecs(estMSecs);
-        estStr = est.toString("hh:mm:ss");
+        // not a QTime: it can be more than a day
+        const qint64 est = qMax<qint64>(0,
+            (qint64)(((double)totalSize * msecs / completed - msecs) / 1000 + 0.5));
+        estStr = QString("%1:%2:%3").arg(est / 3600, 2, 10, QChar('0'))
+                 .arg(est / 60 % 60, 2, 10, QChar('0'))
+                 .arg(est % 60, 2, 10, QChar('0'));
     }
     str = QtCopyDialog::tr("%1/s ( %2 remaining )").arg(transferStr).arg(estStr);
     ui.remainingLabel->setText(str);

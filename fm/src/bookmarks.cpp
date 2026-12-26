@@ -97,7 +97,7 @@ void MainWindow::bookmarkPressed(QModelIndex current)
 
 void MainWindow::bookmarkClicked(QModelIndex item)
 {
-    if (item.data(BOOKMARK_PATH).toString() == pathEdit->currentText()) { return; }
+    if (item.data(BOOKMARK_PATH).toString() == pathEdit->itemText(0)) { return; }
 
 #ifndef NO_UDISKS
     if (item.data(MEDIA_MODEL).toBool() &&
@@ -113,8 +113,6 @@ void MainWindow::bookmarkClicked(QModelIndex item)
     if (info.isEmpty()) { return; } //separator
     if (info.contains("/.")) { modelList->setRootPath(info); } //hidden folders
 
-    tree->setCurrentIndex(modelTree->mapFromSource(modelList->index(item
-                                                                    .data(BOOKMARK_PATH)
-                                                                    .toString())));
+    goToFolder(info);
     status->showMessage(Common::getDriveInfo(curIndex.filePath()));
 }

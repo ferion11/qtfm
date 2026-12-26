@@ -316,6 +316,7 @@ void myModel::notifyChange()
         // events about the watched folder itself (e.g. IN_IGNORED) have no name
         const QString fileName = event->len > 0 ? QString::fromLocal8Bit(event->name) : QString();
         if (!fileName.isEmpty() && watchers.contains(w)) {
+            changedNames[w].insert(fileName);
             QString path = watchers.value(w);
             if (!path.endsWith("/")) { path.append("/"); }
             path.append(fileName);
@@ -354,6 +355,7 @@ void myModel::notifyProcess(int eventID)
 {
     qDebug() << "notifyProcess" << eventID;
     QString folderChanged;
+    const QSet<QString> changed = changedNames.take(eventID);
     if (watchers.contains(eventID)) {
         myModelItem *parent = rootItem->matchPath(watchers.value(eventID).split(SEPARATOR));
         if (parent) {
@@ -361,24 +363,30 @@ void myModel::notifyProcess(int eventID)
             QDir dir(parent->absoluteFilePath());
             folderChanged = dir.absolutePath();
             QFileInfoList all = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+            QHash<QString, QFileInfo> unknown; // on disk, not in the model
+            foreach (const QFileInfo &one, all) { unknown.insert(one.fileName(), one); }
             foreach(myModelItem * child, parent->children()) {
                 if (child->dotDot) { continue; } // not a file of this folder
-                if (all.contains(child->fileInfo())) {
-                    //just remove known items
-                    all.removeOne(child->fileInfo());
+                const QString name = child->fileName();
+                bool known = unknown.contains(name);
+                if (known && changed.contains(name)
+                    && unknown.value(name).isDir() != child->fileInfo().isDir()) {
+                    known = false; // a file replaced by a folder, or the reverse
+                }
+                if (known) {
+                    unknown.remove(name);
+                    // the size, date... can be different now
+                    if (changed.contains(name)) { refreshItem(child->absoluteFilePath()); }
                 } else {
                     //must have been deleted, remove from model
-                    if (child->fileInfo().isDir()) {
-                        int wd = watchers.key(child->absoluteFilePath());
-                        inotify_rm_watch(inotifyFD,wd);
-                        watchers.remove(wd);
-                    }
+                    removeWatchers(child->absoluteFilePath());
                     beginRemoveRows(index(parent->absoluteFilePath()),child->childNumber(),child->childNumber());
                     parent->removeChild(child);
                     endRemoveRows();
                 }
             }
-            foreach(QFileInfo one, all) { //only new items left in list
+            foreach(QFileInfo one, all) {
+                if (!unknown.contains(one.fileName())) { continue; } // only new items
                 beginInsertRows(index(parent->absoluteFilePath()),parent->childCount(),parent->childCount());
                 new myModelItem(one,parent);
                 endInsertRows();
@@ -391,6 +399,22 @@ void myModel::notifyProcess(int eventID)
     if (!folderChanged.isEmpty()) {
         qDebug() << "folder modified" << folderChanged;
         emit reloadDir(folderChanged);
+    }
+}
+
+//---------------------------------------------------------------------------------
+/**
+ * @brief Stops watching a folder that was removed or renamed, and the folders
+ * inside it
+ */
+void myModel::removeWatchers(const QString &path)
+{
+    foreach (int wd, watchers.keys()) {
+        const QString watched = watchers.value(wd);
+        if (watched != path && !watched.startsWith(path + SEPARATOR)) { continue; }
+        inotify_rm_watch(inotifyFD, wd);
+        watchers.remove(wd);
+        changedNames.remove(wd);
     }
 }
 
@@ -1599,8 +1623,12 @@ bool myModel::setData(const QModelIndex & index, const QVariant & value, int rol
         // again on demand), the views must be told
         const int children = item->children().count();
         if (children > 0) { beginRemoveRows(index.sibling(index.row(), 0), 0, children - 1); }
+        // the watches of a folder are known by its old path
+        const bool wasWatched = item->watched;
+        removeWatchers(item->absoluteFilePath());
         item->changeName(name);
         if (children > 0) { endRemoveRows(); }
+        if (wasWatched) { addWatcher(item); }
         emit dataChanged(index,index);
     }
 

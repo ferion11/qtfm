@@ -330,6 +330,7 @@ void MainWindow::setActivePane(FilePane *pane)
 
     // Folder tree, window title, root folder of the model and totals
     switchingPane = true;
+    modelTree->addRevealedPath(path);
     const QModelIndex treeIndex = modelTree->mapFromSource(modelList->index(path));
     if (tree->currentIndex() == treeIndex) { treeSelectionChanged(treeIndex, QModelIndex()); }
     else { tree->setCurrentIndex(treeIndex); }

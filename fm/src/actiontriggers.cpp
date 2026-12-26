@@ -203,9 +203,8 @@ void MainWindow::goBackDir() {
   forwardHistory.prepend(current);
 
   // Sets new dir index
-  QModelIndex i = modelList->index(pathEdit->itemText(0));
   navigatingHistory = true;
-  tree->setCurrentIndex(modelTree->mapFromSource(i));
+  goToFolder(pathEdit->itemText(0));
   navigatingHistory = false;
   backIndex = QModelIndex(); // only for this change of folder
 }
@@ -220,9 +219,8 @@ void MainWindow::goForwardDir() {
     if (!QFileInfo(path).isDir()) { continue; } // removed meanwhile
 
     // the folder is added to the history by treeSelectionChanged()
-    QModelIndex i = modelList->index(path);
     navigatingHistory = true;
-    tree->setCurrentIndex(modelTree->mapFromSource(i));
+    goToFolder(path);
     navigatingHistory = false;
     return;
   }
@@ -233,8 +231,7 @@ void MainWindow::goForwardDir() {
  * @brief Goes to home directory
  */
 void MainWindow::goHomeDir() {
-  QModelIndex i = modelTree->mapFromSource(modelList->index(QDir::homePath()));
-  tree->setCurrentIndex(i);
+  goToFolder(QDir::homePath());
 }
 //---------------------------------------------------------------------------
 
@@ -865,8 +862,8 @@ void MainWindow::toggleLockLayout() {
 void MainWindow::toggleIcons() {
 
   // Set root index
-  if (list->rootIndex() != modelList->index(pathEdit->currentText())) {
-    QModelIndex i = modelList->index(pathEdit->currentText());
+  if (list->rootIndex() != modelList->index(pathEdit->itemText(0))) {
+    QModelIndex i = modelList->index(pathEdit->itemText(0));
     list->setRootIndex(modelView->mapFromSource(i));
   }
 
@@ -918,8 +915,8 @@ void MainWindow::toggleIcons() {
 void MainWindow::setSortColumn(QAction *columnAct) {
 
   // Set root index
-  if (list->rootIndex() != modelList->index(pathEdit->currentText())) {
-    QModelIndex i = modelList->index(pathEdit->currentText());
+  if (list->rootIndex() != modelList->index(pathEdit->itemText(0))) {
+    QModelIndex i = modelList->index(pathEdit->itemText(0));
     list->setRootIndex(modelView->mapFromSource(i));
   }
 
@@ -953,8 +950,8 @@ void MainWindow::toggleSortBy(QAction *action) {
 void MainWindow::setSortOrder(Qt::SortOrder order) {
 
   // Set root index
-  if (list->rootIndex() != modelList->index(pathEdit->currentText())) {
-    QModelIndex i = modelList->index(pathEdit->currentText());
+  if (list->rootIndex() != modelList->index(pathEdit->itemText(0))) {
+    QModelIndex i = modelList->index(pathEdit->itemText(0));
     list->setRootIndex(modelView->mapFromSource(i));
   }
 
@@ -995,7 +992,7 @@ void MainWindow::toggleDetails() {
   } else {
     currentView = 2;
     QModelIndex i
- = modelList->index(pathEdit->currentText());
+ = modelList->index(pathEdit->itemText(0));
     if (detailTree->rootIndex() != i) {
       detailTree->setRootIndex(modelView->mapFromSource(i));
     }
