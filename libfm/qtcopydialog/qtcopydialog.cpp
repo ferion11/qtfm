@@ -131,6 +131,12 @@ QtOverwriteDialog::ResultButton QtOverwriteDialog::execute(const QString &source
     QFileInfo fid(destinationFile);
     ui.sourceFileLabel->setText(formatSize(fis.size()));
     ui.destinationFileLabel->setText(formatSize(fid.size()));
+    if (fis.isDir() && !fis.isSymLink() && fid.isDir() && !fid.isSymLink()) {
+        ui.label_2->setText(tr("The folder already exists. \"Overwrite\" merges them and asks "
+                               "for each file that exists in both; \"Overwrite All\" replaces "
+                               "the files without asking."));
+        ui.label_2->setWordWrap(true);
+    }
     int result = exec();
     return (ResultButton)result;
 }

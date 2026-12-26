@@ -692,6 +692,14 @@ void myModel::refreshItems()
 }
 
 //---------------------------------------------------------------------------------
+// The model can still not know an item created by another program
+static bool existsOnDisk(const QString &path)
+{
+    const QFileInfo info(path);
+    return info.exists() || info.isSymLink();
+}
+
+//---------------------------------------------------------------------------------
 QModelIndex myModel::insertFolder(QModelIndex parent)
 {
     myModelItem *item = static_cast<myModelItem*>(parent.internalPointer());
@@ -703,7 +711,7 @@ QModelIndex myModel::insertFolder(QModelIndex parent)
         num++;
         name = QString("new_folder%1").arg(num);
     }
-    while(item->hasChild(name));
+    while(item->hasChild(name) || existsOnDisk(currentRootPath + "/" + name));
 
 
     QDir temp(currentRootPath);
@@ -728,11 +736,12 @@ QModelIndex myModel::insertFile(QModelIndex parent)
         num++;
         name = QString("new_file%1").arg(num);
     }
-    while (item->hasChild(name));
+    while (item->hasChild(name) || existsOnDisk(currentRootPath + "/" + name));
 
 
     QFile temp(currentRootPath + "/" + name);
-    if(!temp.open(QIODevice::WriteOnly)) { return QModelIndex(); }
+    // never open (and empty) a file that already exists
+    if(!temp.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { return QModelIndex(); }
     temp.close();
 
     beginInsertRows(parent,item->childCount(),item->childCount());

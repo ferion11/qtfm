@@ -70,12 +70,14 @@ struct CopyRequest {
     CopyRequest() {
         move = false;
         dir = false;
+        unreadable = false;
     }
     QQueue<int> childrenQueue;
     QString source;
     QString dest;
     bool move;
     bool dir;
+    bool unreadable; // folder whose contents could not be listed
     QtFileCopier::CopyFlags copyFlags;
 };
 
@@ -132,7 +134,7 @@ public:
             return;
         requestQueue[id].moveError = error;
     }
-    void handle(int id);
+    bool handle(int id); // false: not done (error, skipped or canceled)
     void lockCancelChildren(int id);
     void renameChildren(int id);
     void cancelChildRequests(int id);
@@ -272,6 +274,8 @@ void QtCopyThread::cancelChildRequests(int id)
     }
 }
 
+// Accepting to overwrite a folder merges it with the existing one, with its
+// subfolders. The files inside that already exist are asked for one by one.
 void QtCopyThread::overwriteChildRequests(int id)
 {
     QMap<int, Request>::Iterator it = requestQueue.find(id);
@@ -279,8 +283,14 @@ void QtCopyThread::overwriteChildRequests(int id)
         Request &r = it.value();
         r.overwrite = true;
         QListIterator<int> itChild(r.request.childrenQueue);
-        while (itChild.hasNext())
-            overwriteChildRequests(itChild.next());
+        while (itChild.hasNext()) {
+            const int childId = itChild.next();
+            const CopyRequest child = requestQueue.value(childId).request;
+            const QFileInfo dest(child.dest);
+            if (child.dir && !QFileInfo(child.source).isSymLink()
+                    && dest.isDir() && !dest.isSymLink())
+                overwriteChildRequests(childId);
+        }
     }
 }
 
@@ -709,6 +719,11 @@ struct CopyDirNode : public ChainNode {
             setError(QtFileCopier::SourceFileOmitted);
             return false;
         }
+        // it would become an empty folder without any notice
+        if (r.unreadable) {
+            setError(QtFileCopier::CannotOpenSourceFile);
+            return false;
+        }
         QFileInfo fid(r.dest);
         bool created = false;
         if (!fid.exists()) {
@@ -727,8 +742,15 @@ struct CopyDirNode : public ChainNode {
         }
 
         //if (fid.isDir())
-        while (!r.childrenQueue.isEmpty())
-            thread()->handle(r.childrenQueue.dequeue());
+        bool complete = true;
+        while (!r.childrenQueue.isEmpty()) {
+            if (!thread()->handle(r.childrenQueue.dequeue()))
+                complete = false;
+        }
+        // Items that were skipped stay in the source: do not try to remove
+        // it in a move (MoveNode), it would only give another error.
+        if (!complete)
+            r.move = false;
         // A folder created by the copy gets the permissions and times of
         // the source; an existing one (merge) keeps its own. Done after the
         // contents: they change the times, and the source may be read-only.
@@ -953,10 +975,10 @@ void QtCopyThread::cancelChildren(int id)
 //    mutex.unlock();
 }
 
-void QtCopyThread::handle(int id)
+bool QtCopyThread::handle(int id)
 {
     if (cancelRequest)
-        return;
+        return false;
     mutex.lock();
     QMap<int, Request>::ConstIterator it = requestQueue.find(id);
     Request r = it.value();
@@ -1021,6 +1043,7 @@ void QtCopyThread::handle(int id)
     currentId = oldCurrentId;
     requestQueue.remove(id);
     mutex.unlock();
+    return err == QtFileCopier::NoError;
 }
 
 void QtCopyThread::run()
@@ -1314,6 +1337,7 @@ QMap<int, CopyRequest> QtFileCopierPrivate::copyDirectoryContents(const QString 
 
     fis.setFile(r.source);
     fid.setFile(r.dest);
+    resultList[curId].unreadable = !fis.isReadable() || !fis.isExecutable();
     QDir sDir(fis.filePath());
     QDir destDir(fid.filePath());
     // hidden subfolders (.git, .config...) are part of the folder too

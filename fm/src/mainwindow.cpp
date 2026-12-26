@@ -290,7 +290,7 @@ void MainWindow::lateStart() {
   connect(customActManager, SIGNAL(actionMapped(QString)),
           SLOT(actionMapper(QString)));
   connect(customActManager, SIGNAL(actionsLoaded()), SLOT(readShortcuts()));
-  connect(customActManager, SIGNAL(actionFinished()), SLOT(clearCutItems()));
+  connect(customActManager, SIGNAL(actionFinished()), SLOT(updateItems()));
 
   // Connect path edit
   connect(pathEdit, &QComboBox::textActivated,
@@ -1121,10 +1121,10 @@ void MainWindow::pasteClipboard() {
     }
   }
 
-  pasteLauncher(data, newPath, cutList);
+  const bool started = pasteLauncher(data, newPath, cutList);
 
   // The files were moved: they cannot be moved again from the old place
-  if (!cutList.isEmpty()) { clearCutItems(); }
+  if (started && !cutList.isEmpty()) { clearCutItems(); }
 }
 //---------------------------------------------------------------------------
 
@@ -1209,15 +1209,16 @@ void MainWindow::dragLauncher(const QMimeData *data, const QString &newPath,
  * @param data data to be pasted
  * @param newPath path of new location
  * @param cutList list of items to remove
+ * @return false if nothing can be pasted there
  */
-void MainWindow::pasteLauncher(const QMimeData *data,
+bool MainWindow::pasteLauncher(const QMimeData *data,
                                const QString &newPath,
                                const QStringList &cutList,
                                bool link)
 {
   QList<QUrl> files = data->urls();
-  if (files.isEmpty()) { return; }
-  pasteLauncher(files, newPath, cutList, link);
+  if (files.isEmpty()) { return false; }
+  return pasteLauncher(files, newPath, cutList, link);
 }
 //---------------------------------------------------------------------------
 
@@ -1232,12 +1233,17 @@ static QString copyOfPath(const QFileInfo &info, const QString &dir,
 {
     if (!pattern.contains("%")) { pattern = COPY_X_OF; }
     for (int num = 1; ; ++num) {
-        QString name = pattern;
-        name.replace("%1", QString::number(num));
-        name.replace("%2", info.fileName());
-        name.replace("%3", QDateTime::currentDateTime().toString(timestampFormat));
-        name.replace("%4", info.completeSuffix());
-        name.replace("%5", info.baseName());
+        // in one pass: the name of the file can contain "%3" itself
+        const QStringList values = { QString::number(num), info.fileName(),
+                                     QDateTime::currentDateTime().toString(timestampFormat),
+                                     info.completeSuffix(), info.baseName() };
+        QString name;
+        for (int i = 0; i < pattern.size(); ++i) {
+            const int code = (pattern.at(i) == '%' && i + 1 < pattern.size()) ?
+                        pattern.at(i + 1).digitValue() : -1;
+            if (code >= 1 && code <= values.size()) { name.append(values.at(code - 1)); ++i; }
+            else { name.append(pattern.at(i)); }
+        }
         // a pattern without a number could repeat forever
         if (num > 1 && !pattern.contains("%1")) { name.append(QString(" (%1)").arg(num)); }
         const QString path = dir + "/" + name;
@@ -1245,7 +1251,7 @@ static QString copyOfPath(const QFileInfo &info, const QString &dir,
     }
 }
 
-void MainWindow::pasteLauncher(const QList<QUrl> &files,
+bool MainWindow::pasteLauncher(const QList<QUrl> &files,
                                 const QString &newPath,
                                 const QStringList &cutList,
                                 bool link)
@@ -1254,15 +1260,15 @@ void MainWindow::pasteLauncher(const QList<QUrl> &files,
 
     if (!QFile::exists(newPath)) {
         qDebug() << "destination path does not exists" << newPath;
-        return;
+        return false;
     }
     if (files.size()==0 && cutList.size()==0) {
         qDebug() << "nothing to copy or move ...";
-        return;
+        return false;
     }
     if (link && (files.size()==0 || cutList.size()>0)) {
         qDebug() << "is symlink but nothing to copy ...";
-        return;
+        return false;
     }
 
     // Never copy or move a folder into itself or into one of its subfolders
@@ -1277,7 +1283,7 @@ void MainWindow::pasteLauncher(const QList<QUrl> &files,
         if (destCanonical.startsWith(info.canonicalFilePath() + "/")) {
             status->showMessage(tr("Cannot copy or move the folder \"%1\" into itself.")
                                 .arg(info.fileName()));
-            return;
+            return false;
         }
     }
     const QString destDir = QDir::cleanPath(QFileInfo(newPath).absoluteFilePath());
@@ -1362,6 +1368,7 @@ void MainWindow::pasteLauncher(const QList<QUrl> &files,
             }
         }
     }
+    return true;
 }
 
 //---------------------------------------------------------------------------
@@ -1392,7 +1399,7 @@ void MainWindow::folderPropertiesLauncher()
     }
 
     properties = new PropertiesDialog(paths, modelList);
-    connect(properties,SIGNAL(propertiesUpdated()),this,SLOT(clearCutItems()));
+    connect(properties,SIGNAL(propertiesUpdated()),this,SLOT(updateItems()));
 }
 
 //---------------------------------------------------------------------------
@@ -2223,8 +2230,14 @@ void MainWindow::actionMapper(QString cmd)
 void MainWindow::clearCutItems()
 {
     qDebug() << "clearCutItems";
-    //this refreshes existing items, sizes etc but doesn't re-sort
     modelList->clearCutItems();
+    updateItems();
+}
+
+//---------------------------------------------------------------------------------
+void MainWindow::updateItems()
+{
+    //this refreshes existing items, sizes etc but doesn't re-sort
     modelList->update();
 
     QModelIndex baseIndex = modelView->mapFromSource(modelList->index(pathEdit->itemText(0)));
@@ -2232,6 +2245,6 @@ void MainWindow::clearCutItems()
     if (currentView == 2) { detailTree->setRootIndex(baseIndex); }
     else { list->setRootIndex(baseIndex); }
 
-    qDebug() << "trigger updateDir from clearCutItems";
+    qDebug() << "trigger updateDir from updateItems";
     QTimer::singleShot(50,this,SLOT(updateDir()));
 }

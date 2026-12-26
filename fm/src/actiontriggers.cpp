@@ -422,9 +422,11 @@ void MainWindow::trashFile()
             ok = false;
             continue;
         }
-        QString trashPath = QString("%1/%2").arg(trashDir).arg(file.absoluteFilePath().split("/").takeLast());
+        // appended, not with arg(): the name can contain "%1" itself
+        const QString trashed = trashDir + "/" + file.absoluteFilePath().split("/").takeLast();
+        QString trashPath = trashed;
         while (QFile::exists(trashPath) || QFileInfo(trashPath).isSymLink()) {
-            trashPath = QString("%1/%2.%3").arg(trashDir).arg(file.absoluteFilePath().split("/").takeLast()).arg(QDateTime::currentDateTime().toString("yyyyMMddHHmmssz"));
+            trashPath = trashed + "." + QDateTime::currentDateTime().toString("yyyyMMddHHmmssz");
         }
         // rename(2) moves folders, files, special files and symlinks (also
         // broken ones, which QFile::rename() refuses) as they are

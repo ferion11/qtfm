@@ -174,8 +174,8 @@ public slots:
     void contextMenuEvent(QContextMenuEvent *);
     void toggleLockLayout();
     void dragLauncher(const QMimeData *data, const QString &newPath, Common::DragMode dragMode);
-    void pasteLauncher(const QMimeData *data, const QString &newPath, const QStringList &cutList, bool link = false);
-    void pasteLauncher(const QList<QUrl> &files, const QString &newPath, const QStringList &cutList, bool link = false);
+    bool pasteLauncher(const QMimeData *data, const QString &newPath, const QStringList &cutList, bool link = false);
+    bool pasteLauncher(const QList<QUrl> &files, const QString &newPath, const QStringList &cutList, bool link = false);
     void pasteClipboard();
     void listItemClicked(QModelIndex);
     void listItemPressed(QModelIndex);
@@ -186,6 +186,7 @@ public slots:
     void tabsOnTop();
     int addTab(QString path);
     void clearCutItems();
+    void updateItems();
     void zoomInAction();
     void zoomOutAction();
     void focusAction();
