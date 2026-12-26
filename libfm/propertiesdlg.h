@@ -57,10 +57,12 @@ signals:
 private:
   void folderProperties(QStringList paths);
   void recurseProperties(QString path);
+  void addSize(const QString &path);
 
   QToolButton *iconButton;
   QLabel *path;
   QLabel *sizeInfo;
+  QLabel *diskSizeInfo;
   QLabel *containsInfo;
   QLabel *modifiedInfo;
   QLabel *driveInfo;
@@ -93,7 +95,9 @@ private:
   int type;           // 1=folder, 2=file, 3=multiple
   qint64 files;
   qint64 folders;
-  qint64 totalSize;
+  qint64 totalSize;   // size of the contents of the files
+  qint64 diskSize;    // space allocated on disk, folders included
+  QSet<QPair<quint64,quint64>> hardLinks; // device and inode already counted
 };
 
 #endif // PROPERTIESDLG_H

@@ -60,6 +60,7 @@ PropertiesDialog::PropertiesDialog(QStringList paths, myModel *modelList) {
   files = 0;
   folders = 0;
   totalSize = 0;
+  diskSize = 0;
 
   QVBoxLayout *layout = new QVBoxLayout(this);
   QGroupBox *fileFrame = new QGroupBox(this);
@@ -69,6 +70,7 @@ PropertiesDialog::PropertiesDialog(QStringList paths, myModel *modelList) {
   path = new QLabel;
   path->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
   sizeInfo = new QLabel;
+  diskSizeInfo = new QLabel;
   containsInfo = new QLabel;
   modifiedInfo = new QLabel(file.lastModified().toString());
   permissionsNumeric = new QLineEdit;
@@ -77,7 +79,9 @@ PropertiesDialog::PropertiesDialog(QStringList paths, myModel *modelList) {
   layoutPath->addWidget(path,0,1);
   layoutPath->setRowMinimumHeight(0,30);
 
-  layoutPath->addWidget(new QLabel(tr("Size:")),2,0);
+  layoutPath->addWidget(new QLabel(tr("Size on disk:")),1,0);
+  layoutPath->addWidget(diskSizeInfo,1,1,Qt::AlignRight);
+  layoutPath->addWidget(new QLabel(tr("Content size:")),2,0);
   layoutPath->addWidget(sizeInfo,2,1,Qt::AlignRight);
   layoutPath->addWidget(containsInfo,3,1,Qt::AlignRight);
 
@@ -278,42 +282,59 @@ void PropertiesDialog::folderProperties(QStringList paths)
 }
 
 //---------------------------------------------------------------------------
+/**
+ * @brief Adds one item (without what is inside it) to the totals, as du does:
+ * the space on disk is that of the allocated blocks, including those of the
+ * folders themselves, and a file with several hard links is counted once.
+ * A symbolic link counts as the link itself.
+ */
+void PropertiesDialog::addSize(const QString &path)
+{
+    struct stat st;
+    if (::lstat(QFile::encodeName(path).constData(), &st) != 0) { return; }
+
+    const bool isDir = S_ISDIR(st.st_mode);
+    if (!isDir && st.st_nlink > 1) {
+        const QPair<quint64,quint64> id(st.st_dev, st.st_ino);
+        if (hardLinks.contains(id)) { return; }
+        hardLinks.insert(id);
+    }
+    diskSize += qint64(st.st_blocks) * 512; // always in units of 512 bytes
+    if (!isDir) { totalSize += st.st_size; }
+}
+
+//---------------------------------------------------------------------------
 void PropertiesDialog::recurseProperties(QString path)
 {
-    // A symbolic link counts as the link itself: its target is neither
-    // entered (a link to a folder) nor measured (a link to a file)
-    if(QFileInfo(path).isSymLink())
-    {
-        totalSize += Common::fileSize(QFileInfo(path));
-        return;
-    }
+    addSize(path);
+
+    // The target of a symbolic link to a folder is not entered
+    const QFileInfo info(path);
+    if (info.isSymLink() || !info.isDir()) { return; }
 
     QDirIterator it(path,QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot | QDir::Hidden, QDirIterator::Subdirectories);
-    if(it.hasNext())
-        while (it.hasNext())
+    while (it.hasNext())
+    {
+        if(this->result()) return;      //user cancelled
+
+        it.next();
+        addSize(it.filePath());
+        if(it.fileInfo().isDir() && !it.fileInfo().isSymLink())
         {
-            if(this->result()) return;      //user cancelled
-
-            it.next();
-            if(it.fileInfo().isDir() && !it.fileInfo().isSymLink())
-            {
-                folders++;
-                if(folders % BOOKMARK_PATH == 0) emit updateSignal();
-            }
-            else
-            {
-                files++;
-                totalSize += Common::fileSize(it.fileInfo());
-            }
+            folders++;
+            if(folders % BOOKMARK_PATH == 0) emit updateSignal();
         }
-    else
-        totalSize += Common::fileSize(QFileInfo(path));
-
+        else
+        {
+            files++;
+        }
+    }
 }
 
 //---------------------------------------------------------------------------
 void PropertiesDialog::update()
 {
+    diskSizeInfo->setText(Common::formatSize(diskSize));
     sizeInfo->setText(Common::formatSize(totalSize));
     if(type != 2) containsInfo->setText(QString(tr("%1 Files, %2 folders")).arg(files).arg(folders));
 }
