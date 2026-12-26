@@ -1142,7 +1142,7 @@ QByteArray myModel::getVideoFrame(QString file, bool getEmbedded, int videoFrame
                      pFormatCtx->streams[videoStream]->time_base.den) /
                      (int64_t(pFormatCtx->streams[videoStream]->r_frame_rate.num) *
                      pFormatCtx->streams[videoStream]->time_base.num);
-    if (av_seek_frame(pFormatCtx, videoStream, seekT, AVSEEK_FLAG_FRAME) >= 0) {
+    if (av_seek_frame(pFormatCtx, videoStream, seekT, AVSEEK_FLAG_BACKWARD) >= 0) {
               av_init_packet(&packet);
               currentFrame = maxFrame;
     }
