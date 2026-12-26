@@ -1048,7 +1048,7 @@ QByteArray myModel::getVideoFrame(QString file, bool getEmbedded, int videoFrame
                                                     pkt.size);
                 if (attachedPix.length()>0) {
                     qDebug() << "got embedded picture";
-                    avcodec_close(pCodecCtx);
+                    avcodec_free_context(&pCodecCtx);
                     avformat_close_input(&pFormatCtx);
                     //return attachedPix;
 
@@ -1099,7 +1099,7 @@ QByteArray myModel::getVideoFrame(QString file, bool getEmbedded, int videoFrame
                 }
             }
         }
-        avcodec_close(pCodecCtx);
+        avcodec_free_context(&pCodecCtx);
         avformat_close_input(&pFormatCtx);
         return  result;
     }
@@ -1239,7 +1239,7 @@ QByteArray myModel::getVideoFrame(QString file, bool getEmbedded, int videoFrame
     }
 
     av_packet_unref(&packet);
-    avcodec_close(pCodecCtx);
+    avcodec_free_context(&pCodecCtx);
     av_free(pFrame);
     av_free(pFrameRGB);
     avformat_close_input(&pFormatCtx);
