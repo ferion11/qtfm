@@ -1476,6 +1476,7 @@ void MainWindow::contextMenuEvent(QContextMenuEvent * event) {
 
   bool isMedia = false;
   bool isTreeFile = false;
+  bool onBookmark = false;
 
   if (focusWidget() == list || focusWidget() == detailTree) {
 
@@ -1665,6 +1666,7 @@ void MainWindow::contextMenuEvent(QContextMenuEvent * event) {
       listSelectionModel->clearSelection();
       if (bookmarksList->indexAt(bookmarksList->mapFromGlobal(event->globalPos())).isValid()) {
         curIndex = QFileInfo(bookmarksList->currentIndex().data(BOOKMARK_PATH).toString());
+        onBookmark = true;
         isMedia = bookmarksList->currentIndex().data(MEDIA_MODEL).toBool();
         if (!isMedia) {
             popup->addAction(delBookmarkAct);
@@ -1735,6 +1737,13 @@ void MainWindow::contextMenuEvent(QContextMenuEvent * event) {
 
   popup->exec(event->globalPos());
   delete popup;
+
+  // The menu of a bookmark works on the folder of the bookmark. Afterwards
+  // the current item is the folder being shown again (the selection was
+  // cleared): it is where "Paste" puts the files.
+  if (onBookmark && !listSelectionModel->hasSelection()) {
+    curIndex = QFileInfo(pathEdit->itemText(0));
+  }
 }
 //---------------------------------------------------------------------------
 

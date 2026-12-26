@@ -338,22 +338,9 @@ void MainWindow::deleteFile() {
   }
 
   bool ok = true;
-  bool confirm;
 
-  // Display confirmation message box
-  if (settings->value("confirmDelete").isNull()) {
-    QString title = tr("Delete confirmation");
-    QString msg = tr("Confirm all delete operations?");
-    QMessageBox::StandardButtons btns = QMessageBox::Yes | QMessageBox::No;
-    if (QMessageBox::question(this, title, msg, btns) == QMessageBox::Yes) {
-      confirm = 1;
-    } else {
-      confirm = 0;
-    }
-    settings->setValue("confirmDelete",confirm);
-  } else {
-    confirm = settings->value("confirmDelete").toBool();
-  }
+  // Ask before deleting, unless it was turned off in the settings
+  const bool confirm = settings->value("confirmDelete", true).toBool();
 
   // Keep the paths, not the indexes: the confirmation dialogs below run the
   // event loop, where a change in the folder can destroy model items
@@ -381,7 +368,7 @@ void MainWindow::deleteFile() {
             int ret = QMessageBox::information(this, title, msg,
                 QMessageBox::Yes | QMessageBox::No | QMessageBox::YesToAll);
             if (ret == QMessageBox::YesToAll) yesToAll = true;
-            if (ret == QMessageBox::No) return;
+            else if (ret != QMessageBox::Yes) { return; }
           }
         }
         if (file.isSymLink()) {

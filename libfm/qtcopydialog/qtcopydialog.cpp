@@ -55,6 +55,7 @@
 #include <QEvent>
 #include <QDebug>
 #include <QElapsedTimer>
+#include <QPointer>
 
 #include "qtfilecopier.h"
 #include "ui_qtcopydialog.h"
@@ -215,7 +216,8 @@ public:
         qint64 size;
     };
 
-    QtFileCopier *fileCopier;
+    // can be destroyed before the dialog: both are children of the window
+    QPointer<QtFileCopier> fileCopier;
     bool autoClose;
     QTimer *showTimer;
     QElapsedTimer startTime;
@@ -240,7 +242,6 @@ void QtCopyDialogPrivate::init()
     ui.setupUi(q);
     qRegisterMetaType<qint64>("qint64");
 
-    fileCopier = 0;
 
     autoClose = false;
 
@@ -677,7 +678,7 @@ QtCopyDialog::~QtCopyDialog()
 {
     qDebug() << "DEL DIALOG";
     Q_D(QtCopyDialog);
-    if (m_del) { fileCopier()->deleteLater(); }
+    if (m_del && d->fileCopier) { d->fileCopier->deleteLater(); }
     delete d;
 }
 

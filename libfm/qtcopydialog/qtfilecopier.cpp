@@ -57,6 +57,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QTimer>
 #include <QtCore/QMetaType>
+#include <QtCore/QRandomGenerator>
 #include <QDebug>
 #if !defined(Q_OS_WIN32)
 #include <unistd.h>
@@ -777,13 +778,39 @@ struct CopyFileNode : public ChainNode {
             setError(QtFileCopier::CannotOpenSourceFile); // cannot open source file
             return false;
         }
+        bool replacing = false; // written to a temporary file first
 #if !defined(Q_OS_WIN32)
-        // Overwriting a symbolic link replaces the link: opening it would
-        // write into the file it points to.
-        if (QFileInfo(r.dest).isSymLink())
-            ::unlink(QFile::encodeName(r.dest).constData());
+        const QFileInfo existing(r.dest);
+        if (existing.exists() || existing.isSymLink()) {
+            // Only files are replaced. Opening a FIFO would block forever,
+            // and writing into a device would be worse. A file that is
+            // read-only stays as it is.
+            if (!existing.isSymLink() && (!existing.isFile() || !existing.isWritable())) {
+                setError(QtFileCopier::CannotOpenDestinationFile);
+                return false;
+            }
+            // The copy is written next to the existing file and takes its
+            // place when it is complete: canceling, or an error like a full
+            // disk, leaves the existing file as it was. This also replaces
+            // a symbolic link instead of writing into the file it points to.
+            for (int i = 0; i < 100 && !replacing; ++i) {
+                destFile.setFileName(QString("%1/.qtfm-copy-%2").arg(existing.absolutePath())
+                        .arg(QRandomGenerator::global()->generate(), 8, 16, QChar('0')));
+                replacing = destFile.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+                if (!replacing && !QFileInfo::exists(destFile.fileName()))
+                    break; // the folder is not writable
+            }
+            if (!replacing) {
+                // no new files here, but the file itself can be written
+                if (existing.isSymLink()) {
+                    setError(QtFileCopier::CannotOpenDestinationFile);
+                    return false;
+                }
+                destFile.setFileName(r.dest);
+            }
+        }
 #endif
-        if (!destFile.open(QIODevice::WriteOnly)) {
+        if (!replacing && !destFile.open(QIODevice::WriteOnly)) {
             bool done = false;
 
             if (r.copyFlags & QtFileCopier::Force) {
@@ -845,9 +872,16 @@ struct CopyFileNode : public ChainNode {
             destFile.remove();
         else {
             destFile.setPermissions(sourceFile.permissions());
-            copyFileTimes(r.source, r.dest);
+            copyFileTimes(r.source, destFile.fileName());
             done = true;
-
+#if !defined(Q_OS_WIN32)
+            if (replacing && ::rename(QFile::encodeName(destFile.fileName()).constData(),
+                                      QFile::encodeName(r.dest).constData()) != 0) {
+                destFile.remove();
+                setError(QtFileCopier::CannotWriteDestinationFile);
+                done = false;
+            }
+#endif
         }
         return done;
     }
