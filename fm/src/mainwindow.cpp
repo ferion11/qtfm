@@ -670,12 +670,6 @@ void MainWindow::treeSelectionChanged(QModelIndex current, QModelIndex previous)
 //---------------------------------------------------------------------------
 void MainWindow::dirLoaded(bool thumbs)
 {
-
-    if (backIndex.isValid()) {
-        backIndex = QModelIndex();
-        return;
-    }
-
     qDebug() << "dirLoaded triggered, thumbs?" << thumbs;
     QModelIndexList items;
     QString total;
@@ -698,9 +692,7 @@ void MainWindow::dirLoaded(bool thumbs)
     }
 
     if (thumbsAct->isChecked() && thumbs) {
-        QtConcurrent::run([this, items]() {
-            modelList->loadThumbs(items);
-        });
+        modelList->loadThumbs(items); // works in the background
     }
     updateGrid();
 }

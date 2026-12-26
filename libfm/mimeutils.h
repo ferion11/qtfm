@@ -23,7 +23,8 @@ public:
   void setDefault(const QString &mime, const QStringList &apps);
   QStringList getDefault(const QString &mime) const;
   QStringList getMimeTypes() const;
-  QString getMimeType(const QString &path);
+  // static: it is also used by the thread that makes the thumbnails
+  static QString getMimeType(const QString &path);
   QString getDefaultsFileName() const;
   QString getAppForMimeType(const QString &mime) const;
 public slots:

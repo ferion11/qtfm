@@ -26,6 +26,8 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
+#include <QStorageInfo>
+#include <unistd.h>
 
 #include "common.h"
 #include "propertiesdlg.h"
@@ -213,8 +215,8 @@ PropertiesDialog::PropertiesDialog(QStringList paths, myModel *modelList) {
     layoutPermissions->addWidget(new QLabel(tr("Numeric")), 4, 0, 1, 1);
     layoutPermissions->addWidget(permissionsNumeric, 4, 2, 1, 3);
 
-    struct stat perms;
-    stat(pathName.toLocal8Bit(), &perms);
+    struct stat perms = {};
+    const bool permsRead = stat(QFile::encodeName(pathName).constData(), &perms) == 0;
     permString = QString("%1%2%3").arg(((perms.st_mode & S_IRWXU) >> 6))
                  .arg(((perms.st_mode & S_IRWXG) >> 3))
                  .arg((perms.st_mode & S_IRWXO));
@@ -226,9 +228,12 @@ PropertiesDialog::PropertiesDialog(QStringList paths, myModel *modelList) {
     permissionsNumeric->setValidator(permNumericValidator);
     permissionsNumeric->setMaxLength(3);
 
-    int ret = chmod(pathName.toLocal8Bit(),permString.toInt(nullptr,
-                                                            8));
-    if(ret) permissions->setDisabled(1);
+    // Only the owner and root can change permissions. Nothing is written
+    // here to find that out: opening the dialog must not change the file.
+    const bool canChange = permsRead
+                           && (geteuid() == 0 || geteuid() == perms.st_uid)
+                           && !QStorageInfo(pathName).isReadOnly();
+    if (!canChange) { permissions->setDisabled(1); }
   }
 
   // Drive info frame
@@ -359,7 +364,11 @@ void PropertiesDialog::accept()
     {
         foreach(QString file, fileList)
         {
-            chmod(file.toLocal8Bit(), perms);
+            // the dialog shows rwx only: keep setuid, setgid and sticky
+            const QByteArray name = QFile::encodeName(file);
+            struct stat st;
+            if (stat(name.constData(), &st) != 0) { continue; }
+            chmod(name.constData(), (st.st_mode & (S_ISUID | S_ISGID | S_ISVTX)) | perms);
 
             myModelItem *item = static_cast<myModelItem*>(model->index(file).internalPointer());
             if (item) { item->mPermissions.clear(); }

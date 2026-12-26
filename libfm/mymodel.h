@@ -23,6 +23,8 @@
 #define MYMODEL_H
 
 #include <QtGui>
+#include <QFuture>
+#include <atomic>
 #include "mymodelitem.h"
 #include "mimeutils.h"
 
@@ -42,7 +44,9 @@ public:
   void loadMimeTypes() const;
   void cacheInfo();
   void setMode(bool);
-  void loadThumbs(QModelIndexList);
+  // makes the missing thumbnails in the background; thumbUpdate() is emitted
+  // when they are ready. To be called from the GUI thread.
+  void loadThumbs(const QModelIndexList &indexes);
   void addCutItems(QStringList);
   void populateItem(myModelItem *item);
   void fetchMore(const QModelIndex & parent);
@@ -93,7 +97,7 @@ public:
   QCache<QString,QIcon> *icons;
 public slots:
   void notifyChange();
-  void notifyProcess(int eventID, QString fileName = QString());
+  void notifyProcess(int eventID);
   void eventTimeout();
   void addWatcher(myModelItem* path);
   void clearCutItems();
@@ -117,7 +121,13 @@ private:
   bool realMimeTypes;
   bool fileColors; // "Colors on file names" setting, cached (used in data())
   bool showThumbs;
-  int thumbCount;
+  bool thumbsLoaded = false;  // thumbs.cache was read
+  bool thumbsChanged = false; // there are thumbnails not in thumbs.cache
+  QSet<QString> thumbsStale;   // files changed since their thumbnail was made
+  QSet<QString> thumbsPending; // files being handled by a worker
+  QList<QFuture<void>> thumbsWorkers;
+  std::atomic_bool thumbsStop{false};
+  void makeThumbs(const QStringList &files, const QString &folder, bool update);
 
   QPalette colors;
   QStringList cutItems;
@@ -135,7 +145,6 @@ private:
   QHash<int, QString> watchers;
   QTimer eventTimer;
   int lastEventID;
-  QString lastEventFilename;
 
   // folder that holds the ".." entry (the current folder), and the folders
   // of the other file views, which have one too

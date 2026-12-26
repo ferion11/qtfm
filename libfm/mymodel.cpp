@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #include <QApplication>
 #include <QMessageBox>
+#include <QtConcurrent/QtConcurrent>
 #include "fileutils.h"
 
 #ifdef WITH_MAGICK
@@ -130,6 +131,10 @@ myModel::myModel(bool realMime, MimeUtils *mimeUtils, QObject *parent)
  * @brief Deletes model of file system
  */
 myModel::~myModel() {
+  // the thumbnail workers use this object
+  thumbsStop = true;
+  foreach (QFuture<void> worker, thumbsWorkers) { worker.waitForFinished(); }
+
   delete mimeGeneric;
   delete mimeGlob;
   delete mimeIcons;
@@ -309,13 +314,21 @@ void myModel::notifyChange()
         const inotify_event *event = reinterpret_cast<const inotify_event *>(at);
         int w = event->wd;
         // events about the watched folder itself (e.g. IN_IGNORED) have no name
-        lastEventFilename = event->len > 0 ? QString::fromLocal8Bit(event->name) : QString();
+        const QString fileName = event->len > 0 ? QString::fromLocal8Bit(event->name) : QString();
+        if (!fileName.isEmpty() && watchers.contains(w)) {
+            QString path = watchers.value(w);
+            if (!path.endsWith("/")) { path.append("/"); }
+            path.append(fileName);
+            if (!thumbsLoaded || thumbs->contains(path) || thumbsPending.contains(path)) {
+                thumbsStale.insert(path);
+            }
+        }
         if (eventTimer.isActive()) {
             if (w == lastEventID) {
                 eventTimer.start(40);
             } else {
                 eventTimer.stop();
-                notifyProcess(lastEventID, lastEventFilename);
+                notifyProcess(lastEventID);
                 lastEventID = w;
                 eventTimer.start(40);
             }
@@ -327,20 +340,19 @@ void myModel::notifyChange()
     }
 
     notifier->setEnabled(1);
-    //if (!lastEventFilename.isEmpty()) { emit reloadDir(); }
 }
 
 //---------------------------------------------------------------------------------------
 void myModel::eventTimeout()
 {
-    notifyProcess(lastEventID, lastEventFilename);
+    notifyProcess(lastEventID);
     eventTimer.stop();
 }
 
 //---------------------------------------------------------------------------------------
-void myModel::notifyProcess(int eventID, QString fileName)
+void myModel::notifyProcess(int eventID)
 {
-    qDebug() << "notifyProcess" << eventID << fileName;
+    qDebug() << "notifyProcess" << eventID;
     QString folderChanged;
     if (watchers.contains(eventID)) {
         myModelItem *parent = rootItem->matchPath(watchers.value(eventID).split(SEPARATOR));
@@ -375,9 +387,6 @@ void myModel::notifyProcess(int eventID, QString fileName)
     } else {
         inotify_rm_watch(inotifyFD,eventID);
         watchers.remove(eventID);
-    }
-    if (!fileName.isEmpty() && showThumbs) {
-        lastEventFilename = fileName;
     }
     if (!folderChanged.isEmpty()) {
         qDebug() << "folder modified" << folderChanged;
@@ -756,7 +765,8 @@ void myModel::cacheInfo()
         fileIcons.close();
     }
 
-    if(thumbs->count() > thumbCount) {
+    if (thumbsChanged) {
+        thumbsChanged = false;
         fileIcons.setFileName(QString("%1/thumbs.cache").arg(Common::configDir()));
         if(fileIcons.size() > 10000000) { fileIcons.remove(); }
         else {
@@ -799,19 +809,68 @@ void myModel::loadMimeTypes() const {
 //---------------------------------------------------------------------------
 
 /**
- * @brief Loads thumbnails
+ * @brief Loads thumbnails: finds out which ones are missing and has them made
+ * by a worker thread. The model and its hashes are only used here, in the GUI
+ * thread; the worker gets a list of paths.
  * @param indexes
  */
-void myModel::loadThumbs(QModelIndexList indexes) {
+void myModel::loadThumbs(const QModelIndexList &indexes) {
 
-  // Types that should be thumbnailed
+  if (indexes.isEmpty()) { return; }
+
+  // Loads thumbnails from cache
+  if (!thumbsLoaded) {
+    thumbsLoaded = true;
+    QFile fileIcons(QString("%1/thumbs.cache").arg(Common::configDir()));
+    if (fileIcons.open(QIODevice::ReadOnly)) {
+      QDataStream out(&fileIcons);
+      out >> *thumbs;
+      fileIcons.close();
+    }
+  }
+
   QStringList files;
+  QString folder;
+  bool update = false; // is there already a thumbnail to show?
+  foreach (const QModelIndex &item, indexes) {
+    const QString path = filePath(item);
+    if (path.isEmpty()) { continue; }
+    if (folder.isEmpty()) { folder = QFileInfo(path).absolutePath(); }
 
-  // Remember files with valid mime
-  foreach (QModelIndex item, indexes) {
-    QString filename = filePath(item);
-    QString mimetype = mimeUtilsPtr->getMimeType(filename);
-    //qDebug() << "mime for file" << filename << mimetype;
+    // files that were changed get a new thumbnail
+    if (!thumbsStale.remove(path)) {
+      if (thumbs->contains(path)) { update = true; continue; }
+      if (thumbsPending.contains(path)) { continue; }
+    }
+    thumbsPending.insert(path);
+    files.append(path);
+  }
+
+  for (int i = thumbsWorkers.size() - 1; i >= 0; --i) {
+    if (thumbsWorkers.at(i).isFinished()) { thumbsWorkers.removeAt(i); }
+  }
+  if (!files.isEmpty() || update) {
+    thumbsWorkers.append(QtConcurrent::run([this, files, folder, update]() {
+      makeThumbs(files, folder, update);
+    }));
+  }
+}
+
+/**
+ * @brief Makes thumbnails (worker thread). The results are handed over to the
+ * GUI thread. ~myModel() waits for this function.
+ * @param files
+ * @param folder that holds the files
+ * @param update emit thumbUpdate() even without new thumbnails
+ */
+void myModel::makeThumbs(const QStringList &files, const QString &folder, bool update) {
+
+  foreach (const QString &path, files) {
+    if (thumbsStop) { return; }
+
+    // Types that should be thumbnailed
+    const QString mimetype = MimeUtils::getMimeType(path);
+    QByteArray thumb;
     if (mimetype.startsWith(QString("image"))
 #ifdef WITH_MAGICK
         || mimetype == QString("application/pdf")
@@ -820,53 +879,24 @@ void myModel::loadThumbs(QModelIndexList indexes) {
         || mimetype == QString("audio/mpeg")
 #endif
 #endif
-        || filename.endsWith(".desktop")
+        || path.endsWith(".desktop")
         )
-    { files.append(filename); }
+    { thumb = getThumb(path); }
+
+    if (!thumb.isEmpty()) { update = true; }
+    QMetaObject::invokeMethod(this, [this, path, thumb]() {
+      thumbsPending.remove(path);
+      if (thumb.isEmpty()) { return; }
+      thumbs->insert(path, thumb);
+      icons->remove(path); // made from the previous thumbnail
+      thumbsChanged = true;
+    }, Qt::QueuedConnection);
   }
 
-  // Loads thumbnails from cache
-  if (files.count()) {
-    QFileInfo pathInfo (files.at(0));
-    if (thumbs->count() == 0) {
-        qDebug() << "thumbs are empty, try to load cache ...";
-      QFile fileIcons(QString("%1/thumbs.cache").arg(Common::configDir()));
-      if (fileIcons.open(QIODevice::ReadOnly)) {
-          qDebug() << "load thumbs from cache ...";
-          QDataStream out(&fileIcons);
-          out >> *thumbs;
-          fileIcons.close();
-      }
-      thumbCount = thumbs->count();
-      qDebug() << "thumbcount" << thumbCount;
-    }
-
-    foreach (QString item, files) {
-      if (!thumbs->contains(item) ||
-          (item.split("/").takeLast() == lastEventFilename && !lastEventFilename.isEmpty()))
-      {
-          qDebug() << "gen new thumb" << item;
-          QByteArray thumb = getThumb(item);
-          if (thumb.size()>0) {
-              thumbs->insert(item, thumb);
-              if (item.split("/").takeLast() == lastEventFilename) {
-                  qDebug() << "save new thumb cache";
-                  lastEventFilename.clear();
-                  QFile fileIcons(QString("%1/thumbs.cache").arg(Common::configDir()));
-                  if(fileIcons.size() > 10000000) { fileIcons.remove(); }
-                  else {
-                      if (fileIcons.open(QIODevice::WriteOnly)) {
-                          QDataStream out(&fileIcons);
-                          out.setDevice(&fileIcons);
-                          out << *thumbs;
-                          fileIcons.close();
-                      }
-                  }
-              }
-          }
-      }
-    }
-    emit thumbUpdate(pathInfo.absolutePath());
+  if (update) {
+    QMetaObject::invokeMethod(this, [this, folder]() {
+      emit thumbUpdate(folder);
+    }, Qt::QueuedConnection);
   }
 }
 
@@ -883,7 +913,7 @@ QByteArray myModel::getThumb(QString item) {
   if (item.endsWith(".desktop")) {
       QString iconFile = Common::findIcon("", QIcon::themeName(), Common::getDesktopIcon(item));
       if (!iconFile.isEmpty()) {
-          QPixmap pix = QPixmap::fromImage(QImage(iconFile));
+          QImage pix(iconFile); // no QPixmap outside the GUI thread
           if (!pix.isNull()) {
               QByteArray raw;
               QBuffer buffer(&raw);
@@ -896,7 +926,7 @@ QByteArray myModel::getThumb(QString item) {
   }
 #ifdef WITH_MAGICK
 #ifdef WITH_FFMPEG
-  QString itemMime = mimeUtilsPtr->getMimeType(item);
+  QString itemMime = MimeUtils::getMimeType(item);
   if (itemMime.startsWith(QString("video"))) {
       QByteArray coverart =  getVideoFrame(item, true);
       if (coverart.size()>0) { return coverart; }

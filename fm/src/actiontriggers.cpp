@@ -184,9 +184,14 @@ void MainWindow::goBackDir() {
   }
   if (target == -1) return; // nowhere to go back to
 
-  // Going back to a parent folder: select the folder we come from
-  if (current.contains(pathEdit->itemText(target))) {
-    backIndex = modelList->index(current);
+  // Going back to a parent folder: select the item of that folder we come
+  // from. It must be a direct child: anything deeper is not shown there, and
+  // an invisible selection would be the target of "Paste", "Delete"...
+  QString parentPath = pathEdit->itemText(target);
+  if (!parentPath.endsWith("/")) { parentPath.append("/"); }
+  if (current.startsWith(parentPath)) {
+    const QString child = current.mid(parentPath.size()).section("/", 0, 0);
+    if (!child.isEmpty()) { backIndex = modelList->index(parentPath + child); }
   }
 
   // Remove the newer entries from the history
@@ -202,6 +207,7 @@ void MainWindow::goBackDir() {
   navigatingHistory = true;
   tree->setCurrentIndex(modelTree->mapFromSource(i));
   navigatingHistory = false;
+  backIndex = QModelIndex(); // only for this change of folder
 }
 //---------------------------------------------------------------------------
 
