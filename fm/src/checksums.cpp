@@ -37,11 +37,23 @@
 #include <QtConcurrent/QtConcurrent>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace {
 
 enum Algorithm { Crc32 = 0, Crc64, Md5, Sha1, Sha256, Sha512 };
+
+// Dialog with the results. The thread that reads the files uses its widgets:
+// it must be stopped before they are destroyed, also when the dialog is
+// deleted without being closed first (with the main window).
+class ChecksumDialog : public QDialog
+{
+public:
+    using QDialog::QDialog;
+    ~ChecksumDialog() override { if (stopWorker) { stopWorker(); } }
+    std::function<void()> stopWorker;
+};
 
 const char *algorithmNames[] = { "CRC-32", "CRC-64", "MD5", "SHA-1", "SHA-256", "SHA-512" };
 
@@ -182,7 +194,7 @@ void MainWindow::checksumFiles(int algorithm)
     const QString name = QString::fromLatin1(algorithmNames[algorithm]);
 
     // Dialog
-    QDialog *dialog = new QDialog(this);
+    ChecksumDialog *dialog = new ChecksumDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("%1 checksum").arg(name));
     dialog->resize(720, 320);
@@ -270,7 +282,8 @@ void MainWindow::checksumFiles(int algorithm)
 
     // Worker: reads the files in another thread. The dialog is told about
     // the progress and the results through queued calls, which are dropped
-    // if the dialog is gone. Closing the dialog cancels the work.
+    // if the dialog is gone. Closing or deleting the dialog (e.g. with the
+    // main window) cancels the work and waits for it.
     auto canceled = std::make_shared<std::atomic_bool>(false);
     auto lastReport = std::make_shared<std::atomic<qint64>>(0);
     QFutureWatcher<void> *watcher = new QFutureWatcher<void>(dialog);
@@ -280,10 +293,11 @@ void MainWindow::checksumFiles(int algorithm)
         dialog->close();
     });
     connect(closeButton, &QPushButton::clicked, dialog, &QDialog::close);
-    connect(dialog, &QDialog::finished, dialog, [=]() {
+    dialog->stopWorker = [=]() {
         canceled->store(true);
         watcher->waitForFinished();
-    });
+    };
+    connect(dialog, &QDialog::finished, dialog, dialog->stopWorker);
     connect(watcher, &QFutureWatcher<void>::finished, dialog, [=]() {
         progressBar->hide();
         cancelButton->hide();

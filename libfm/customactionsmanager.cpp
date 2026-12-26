@@ -140,21 +140,70 @@ QList<QAction*>* CustomActionsManager::getActionList() const {
 //---------------------------------------------------------------------------
 
 /**
- * @brief Executes action
- * @param cmd command
- * @param path path to file
+ * @brief Replaces the file codes in one word of a command: %n by the name,
+ * %f by the names and %F by the paths of the selected files
+ *
+ * Every file becomes an argument of its own and is never split or changed,
+ * whatever characters its name has. Text next to a code stays with the first
+ * or the last file.
  */
-void CustomActionsManager::execAction(const QString &cmd, const QString &path) {
+static QStringList expandCodes(const QString &word, const QString &name,
+                               const QStringList &names, const QStringList &paths) {
+  QStringList result;
+  QString current;
+  bool onlyFiles = true; // a word that is only %f or %F, without files: nothing
+  for (int i = 0; i < word.size(); ++i) {
+    const QChar code = (word.at(i) == '%' && i + 1 < word.size()) ? word.at(i + 1) : QChar();
+    if (code == 'n') {
+      current += name;
+      onlyFiles = false;
+      ++i;
+    } else if (code == 'f' || code == 'F') {
+      const QStringList &files = (code == 'f') ? names : paths;
+      for (int j = 0; j < files.size(); ++j) {
+        if (j > 0) {
+          result << current;
+          current.clear();
+        }
+        current += files.at(j);
+      }
+      ++i;
+    } else {
+      current += word.at(i);
+      onlyFiles = false;
+    }
+  }
+  if (word.isEmpty() || !onlyFiles || !current.isEmpty()) { result << current; }
+  return result;
+}
+//---------------------------------------------------------------------------
+
+/**
+ * @brief Executes action
+ * @param cmd command; a backslash in its arguments stands for a space
+ * @param path working folder
+ * @param name name for %n
+ * @param names names of the selected files, for %f
+ * @param paths paths of the selected files, for %F
+ */
+void CustomActionsManager::execAction(const QString &cmd, const QString &path,
+                                      const QString &name, const QStringList &names,
+                                      const QStringList &paths) {
 
     //qDebug() << "custom action" << cmd << path;
-  // Retrieve executable name from splitted command, the rest is arguments
-  QStringList temp = cmd.split(" ");
-  QString exec = temp.at(0);
-  temp.removeAt(0);
-  if (exec.isEmpty() || exec == "|") { return; } // action without command
+  // Split the command first and insert the files afterwards: characters of
+  // their names must not be taken for a part of the command
+  QStringList temp;
+  const QStringList words = cmd.split(" ");
+  for (int i = 0; i < words.size(); ++i) {
+    QString word = words.at(i);
+    if (i > 0) { word.replace("\\", " "); }
+    temp << expandCodes(word, name, names, paths);
+  }
 
-  // Fix rest of command
-  temp.replaceInStrings("\\"," ");
+  // Retrieve executable name from splitted command, the rest is arguments
+  QString exec = temp.isEmpty() ? QString() : temp.takeFirst();
+  if (words.first().isEmpty() || exec.isEmpty() || exec == "|") { return; } // action without command
 
   // Create new custom process
   QProcess *p = new QProcess();

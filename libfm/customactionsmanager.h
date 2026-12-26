@@ -27,7 +27,10 @@ signals:
   void actionFinished();
   void actionMapped(const QString &s);
 public slots:
-  void execAction(const QString &cmd, const QString &path);
+  void execAction(const QString &cmd, const QString &path,
+                  const QString &name = QString(),
+                  const QStringList &names = QStringList(),
+                  const QStringList &paths = QStringList());
   void readActions();
   void freeActions();
 protected slots:

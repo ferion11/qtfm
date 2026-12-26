@@ -2078,25 +2078,22 @@ void MainWindow::handlePathRequested(QString path)
 void MainWindow::actionMapper(QString cmd)
 {
     QModelIndexList selList;
-    QStringList temp;
+    QString name; // for %n
 
-    // "~" in the command is the home folder. Replace it before the file
-    // names are inserted, they can contain '~' themselves (backup files)
+    // "~" in the command is the home folder. The file names are inserted
+    // later by execAction(), they can contain '~' themselves (backup files)
     cmd.replace("~",QDir::homePath());
 
     if (focusWidget() == list || focusWidget() == detailTree) {
         QFileInfo file = modelList->fileInfo(modelView->mapToSource(listSelectionModel->currentIndex()));
 
-        if (file.isDir()) {
-            cmd.replace("%n",file.fileName().replace(" ","\\"));
-        } else {
-            cmd.replace("%n",file.baseName().replace(" ","\\"));
-        }
+        name = file.isDir() ? file.fileName() : file.baseName();
 
         if (listSelectionModel->selectedRows(0).count()) { selList = listSelectionModel->selectedRows(0); }
         else { selList = listSelectionModel->selectedIndexes(); }
     }
     else {
+        name = curIndex.isDir() ? curIndex.fileName() : curIndex.baseName();
         selList << modelView->mapFromSource(modelList->index(curIndex.filePath()));
     }
 
@@ -2113,22 +2110,14 @@ void MainWindow::actionMapper(QString cmd)
         }
     }
 
-
+    QStringList names;
+    QStringList paths;
     foreach(QModelIndex index,selList) {
-        temp.append(modelList->fileName(modelView->mapToSource(index)).replace(" ","\\"));
+        names << modelList->fileName(modelView->mapToSource(index));
+        paths << modelList->filePath(modelView->mapToSource(index));
     }
 
-    cmd.replace("%f",temp.join(" "));
-
-    temp.clear();
-
-    foreach(QModelIndex index,selList) {
-        temp.append(modelList->filePath(modelView->mapToSource(index)).replace(" ","\\"));
-    }
-
-    cmd.replace("%F",temp.join(" "));
-
-    customActManager->execAction(cmd, pathEdit->itemText(0));
+    customActManager->execAction(cmd, pathEdit->itemText(0), name, names, paths);
 }
 
 //---------------------------------------------------------------------------------
